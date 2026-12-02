@@ -88,7 +88,7 @@ Use dataset-specific experiments and adapters. Do not concatenate unrelated prot
 - The dataset contains 60 participants, 16 dry EEG channels, 125 Hz sampling, and 4-second trials. The NEMAR record reports approximately 1.10 GB for the complete dataset; its download page also offers a smaller archive and participant-selective access.
 - Use motor-imagery recordings only for the first intention decoder. Do not mix motor execution and motor imagery.
 - The first classifier uses only `rest`, `clh` (left-hand closing), and `crh` (right-hand closing). Exclude foot classes and the initial eyes-open baseline from this classifier.
-- Use MOABB 1.7.2 or later to request selected participant IDs. Start with a small participant subset and keep its cache under `.cache/milimbeeg/`, which is ignored by Git.
+- Use MOABB 1.7.2 or later and pass only the participant IDs needed for each experiment. The current MOABB adapter may fetch the complete approximately 0.5 GB compressed source archive on the first run; it then loads only the requested participants and reuses the local cache under `.cache/milimbeeg/`, which is ignored by Git.
 - Split by participant before model fitting, threshold selection, or window generation. Keep every trial and all derived windows from one participant in the same fold.
 - The NEMAR metadata lists only two participants with amputations. Any analysis of them is exploratory and cannot support a general amputee-performance claim.
 - Dataset: https://www.nemar.org/dataset/nm000328
