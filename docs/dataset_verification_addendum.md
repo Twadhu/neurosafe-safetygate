@@ -12,7 +12,7 @@ This addendum records the datasets selected for the low-cost, bilateral hand-lev
 - Event labels include baseline eyes open (beo), left-hand closing (clh), right-hand closing (crh), four foot-movement classes, and rest.
 - The first NeuroSafe classifier uses only three motor-imagery classes: rest, left-hand closing, and right-hand closing.
 - MOABB's MILimbEEG adapter exposes motor-imagery recordings. Do not mix motor-execution data into the first intent-decoding experiment.
-- The NEMAR record provides participant-selective downloads. Use MOABB 1.7.2 or later and request only the selected participant IDs. Store its cache under `.cache/milimbeeg/`; do not upload data to GitHub or Google Cloud Storage.
+- Use MOABB 1.7.2 or later and pass only the participant IDs needed for the experiment. The current MOABB adapter may download the complete approximately 0.5 GB compressed source archive on the first run; it then loads only the requested participants and reuses the local cache under `.cache/milimbeeg/`. Do not upload data to GitHub or Google Cloud Storage.
 - The NEMAR metadata lists two participants with amputations. This is not enough for a representative clinical or amputee-performance claim.
 - License: CC BY 4.0. Cite the dataset and original paper in all research outputs.
 
