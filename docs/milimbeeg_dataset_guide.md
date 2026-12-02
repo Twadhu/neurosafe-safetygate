@@ -94,7 +94,7 @@ The model reports:
 - Wrong-hand rate.
 - Per-participant results and trial-level predictions.
 
-These are offline dataset results. They are not live control, clinical validation, or physical prosthesis performance.
+These are offline dataset results. The saved model is a research artifact, not a deployable controller: a separate calibration set is required to select its operating threshold. These results are not live control, clinical validation, or physical prosthesis performance.
 
 ## 6. How to interpret the result
 
