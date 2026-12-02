@@ -9,8 +9,8 @@ from .eeg_pipeline import (
     run_model_benchmark,
     train_subject_model,
 )
-from .finger_bci_dataset import inspect_finger_bci_dataset
 from .hand_selection import run_bciciv2a_hand_selection
+from .milimbeeg_dataset import run_milimbeeg_hand_evaluation
 from .robot_simulator import run_robot_demo
 from .safety_gate import SafetyGate, SafetyGateConfig
 from .simulation import run_experiment, run_threshold_sweep
@@ -31,21 +31,6 @@ def _parse_subjects(value: str) -> set[int]:
         else:
             subjects.add(int(item))
     return subjects
-
-
-def _parse_session(value: str) -> str | int | None:
-    normalized = value.strip().lower()
-    if normalized == "offline":
-        return "offline"
-    if normalized == "all":
-        return "all"
-    try:
-        session = int(normalized)
-    except ValueError as exc:
-        raise ValueError("Session must be 'offline', 'all', or a session number") from exc
-    if session < 1:
-        raise ValueError("Online session numbers start at 1")
-    return session
 
 
 def main() -> None:
@@ -102,15 +87,13 @@ def main() -> None:
         default="artifacts/bci_iv_2a_hand_selection",
     )
 
-    finger_inspect = subparsers.add_parser(
-        "inspect-finger-bci",
-        help="Count finger-task events without loading the large EEG arrays",
+    milimbeeg = subparsers.add_parser(
+        "evaluate-milimbeeg",
+        help="Evaluate rest and left/right hand closing on MILimbEEG",
     )
-    finger_inspect.add_argument("--data-dir", default="data/raw/finger_bci")
-    finger_inspect.add_argument("--task", choices=("MI", "ME"), default="MI")
-    finger_inspect.add_argument("--subjects", default="1-21")
-    finger_inspect.add_argument("--session", default="offline")
-    finger_inspect.add_argument("--classes", type=int, choices=(2, 3, 4), default=4)
+    milimbeeg.add_argument("--subjects", default="1-10")
+    milimbeeg.add_argument("--data-dir", default=".cache/milimbeeg")
+    milimbeeg.add_argument("--output-dir", default="artifacts/milimbeeg_hand_control")
 
     args = parser.parse_args()
     if args.command == "simulate":
@@ -159,13 +142,11 @@ def main() -> None:
             output_dir=args.output_dir,
         )
         print(json.dumps(result, indent=2))
-    elif args.command == "inspect-finger-bci":
-        result = inspect_finger_bci_dataset(
-            args.data_dir,
-            task=args.task,
+    elif args.command == "evaluate-milimbeeg":
+        result = run_milimbeeg_hand_evaluation(
             subjects=_parse_subjects(args.subjects),
-            session=_parse_session(args.session),
-            class_count=args.classes,
+            data_dir=args.data_dir,
+            output_dir=args.output_dir,
         )
         print(json.dumps(result, indent=2))
 
