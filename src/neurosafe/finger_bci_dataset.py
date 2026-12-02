@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator
 
 import numpy as np
 
@@ -249,7 +249,7 @@ def _trials_from_file(
     subject = _subject_id(path)
     session = _session_id(path)
     end_index = 0
-    max_samples = int(round(max_trial_seconds * sampling_rate))
+    max_samples = round(max_trial_seconds * sampling_rate)
 
     for trial_index, (start, label) in enumerate(targets):
         while end_index < len(trial_ends) and trial_ends[end_index] <= start:
@@ -324,14 +324,14 @@ def iter_finger_bci_windows(
         raise RuntimeError("SciPy is required to resample finger EEG windows") from exc
 
     for trial in trials:
-        source_window_samples = int(round(window_seconds * trial.sampling_rate_hz))
-        source_step_samples = int(round(step_seconds * trial.sampling_rate_hz))
+        source_window_samples = round(window_seconds * trial.sampling_rate_hz)
+        source_step_samples = round(step_seconds * trial.sampling_rate_hz)
         if source_window_samples <= 0 or source_step_samples <= 0:
             raise ValueError("Window and step settings are too small for the source sampling rate")
         output_samples = (
             None
             if output_sampling_rate_hz is None
-            else int(round(window_seconds * output_sampling_rate_hz))
+            else round(window_seconds * output_sampling_rate_hz)
         )
         for window_index, start in enumerate(
             range(0, trial.signal.shape[1] - source_window_samples + 1, source_step_samples)
