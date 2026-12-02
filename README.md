@@ -132,6 +132,10 @@ tests/                  Automated safety and reproducibility tests
 artifacts/              Generated models, CSV logs, and figures
 ```
 
+## Approved next research direction: bilateral virtual prosthetic hands
+
+The approved research plan is hands-first: left and right virtual prosthetic hands, hybrid EEG intent decoding plus a constrained local joint controller, and a measured balance of recognition quality, end-to-end latency, and command stability. This is a planned research direction, not an implemented feature. See the [hands-first research plan](docs/prosthetic_bci_research_plan.md), [hybrid architecture](docs/hands_first_hybrid_architecture.md), and [dataset verification addendum](docs/dataset_verification_addendum.md). Existing robot and ROS 2 demonstrations remain preserved as earlier validation work.
+
 ## Research integrity
 
 This software is an educational research prototype. It is not a medical device and must not
