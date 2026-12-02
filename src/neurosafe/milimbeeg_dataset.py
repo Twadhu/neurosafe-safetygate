@@ -433,11 +433,14 @@ def run_milimbeeg_hand_evaluation(
             "band_hz": [8.0, 30.0],
             "epoch_seconds": [0.0, 3.992],
             "model": "8-30 Hz channel-wise log-variance + StandardScaler + logistic regression",
-            "evaluation": "Leave-one-participant-out; separate participant for validation threshold selection",
-            "safety_gate": {
-                "execute_threshold": "selected per fold from validation participant",
-                "restrict_threshold_offset": 0.15,
-                "maximum_entropy": 0.95,
+            "artifact_training": "Refit on all selected participants after cross-validation",
+            "deployment_status": (
+                "Research artifact only; choose a deployment threshold using "
+                "independent calibration data before use"
+            ),
+            "fold_thresholds": {
+                str(row["held_out_subject"]): row["confidence_threshold"]
+                for row in participant_rows
             },
         },
         model_path,
@@ -454,9 +457,22 @@ def run_milimbeeg_hand_evaluation(
         "evaluation": "Leave-one-participant-out with a separate validation participant for threshold selection",
         "model": "8-30 Hz log-variance + StandardScaler + logistic regression",
         "safety_gate": {
-            "execute_threshold": "selected per fold from validation participant",
+            "threshold_policy": (
+                "fold-specific validation thresholds; no single deployment threshold is selected"
+            ),
             "restrict_threshold_offset": 0.15,
             "maximum_entropy": 0.95,
+        },
+        "model_artifact_status": (
+            "research-only; requires independent calibration before deployment"
+        ),
+        "fold_thresholds": {
+            str(row["held_out_subject"]): row["confidence_threshold"]
+            for row in participant_rows
+        },
+        "fold_validation_subjects": {
+            str(row["held_out_subject"]): row["validation_subject"]
+            for row in participant_rows
         },
         "mean_balanced_accuracy": float(np.mean(balanced_scores)),
         "mean_macro_f1": float(np.mean([row["macro_f1"] for row in participant_rows])),
@@ -465,7 +481,7 @@ def run_milimbeeg_hand_evaluation(
             all_truth, all_predictions, labels=[0, 1, 2]
         ).tolist(),
         "std_balanced_accuracy": float(np.std(balanced_scores, ddof=1)),
-        "mean_confidence_threshold": float(np.mean(thresholds)),
+        "mean_fold_confidence_threshold": float(np.mean(thresholds)),
         "mean_movement_coverage": float(np.mean([row["movement_coverage"] for row in participant_rows])),
         "mean_false_movement_during_rest_rate": float(
             np.mean([row["false_movement_during_rest_rate"] for row in participant_rows])
