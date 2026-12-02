@@ -67,7 +67,7 @@ To use a different subset and output folder:
 neurosafe evaluate-milimbeeg --subjects 1-10 --data-dir .cache/milimbeeg --output-dir artifacts/milimbeeg_hand_control
 ```
 
-The command requests only the selected participant IDs from NEMAR through MOABB. The loader pins the current process to the NEMAR provider so it fails rather than silently falling back to the upstream whole-dataset archive.
+The command passes only the selected participant IDs to the evaluation. Important: the current MOABB MILimbEEG adapter uses the original source archive, so the first run may download the complete approximately 0.5 GB compressed archive, even when only five participants are evaluated. It is cached locally and reused on later runs. The loader pins the process to the NEMAR provider so it fails rather than silently falling back to a separate upstream download.
 
 The downloaded files are cached locally under `.cache/milimbeeg/`. This folder is ignored by Git. The raw dataset is not uploaded to GitHub or Google Cloud Storage. No Google Cloud project or paid service is required to run this experiment.
 
