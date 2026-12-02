@@ -136,6 +136,41 @@ artifacts/              Generated models, CSV logs, and figures
 
 The approved research plan is hands-first: left and right virtual prosthetic hands, hybrid EEG intent decoding plus a constrained local joint controller, and a measured balance of recognition quality, end-to-end latency, and command stability. This is a planned research direction, not an implemented feature. See the [hands-first research plan](docs/prosthetic_bci_research_plan.md), [hybrid architecture](docs/hands_first_hybrid_architecture.md), and [dataset verification addendum](docs/dataset_verification_addendum.md). Existing robot and ROS 2 demonstrations remain preserved as earlier validation work.
 
+## Hands-first EEG research: hand selection and individual fingers
+
+The next research stage adds a participant-disjoint left/right hand-selection benchmark using BCI Competition IV-2a, plus a separate MATLAB loader for the CMU individual-finger EEG-BCI dataset.
+
+Install the EEG dependencies:
+
+```bash
+pip install -e ".[eeg]"
+```
+
+### Step 2: left/right hand selection
+
+Download the official BCI IV-2a GDF archive and place the labelled training files `A01T.gdf` through `A09T.gdf` in `data/raw/bci_iv_2a/`. The loader uses event 769 for left hand and 770 for right hand.
+
+```bash
+neurosafe evaluate-hand-selection --data-dir data/raw/bci_iv_2a --subjects 1-9
+```
+
+The command writes participant results, trial predictions, and a summary to `artifacts/bci_iv_2a_hand_selection/`. It uses leave-one-participant-out testing and a separate validation participant for confidence-threshold selection.
+
+### Individual-finger dataset
+
+The [CMU individual-finger dataset guide](docs/finger_bci_dataset_guide.md) explains how to download and inspect the 502.77 GB Figshare dataset.
+
+```bash
+neurosafe inspect-finger-bci --data-dir data/raw/finger_bci --task MI --subjects 1-21 --session offline --classes 4
+```
+
+The dataset contains right-hand thumb, index, middle, and pinky tasks, with MI and ME recordings. It does not contain a ring-finger class or validate left-hand finger decoding. The dataset is licensed CC BY-NC 4.0, so it is not bundled in this repository and must not be used commercially without the required permission. The loader and event inspection are implemented; full model training and paper-pipeline reproduction remain future work.
+
+See also:
+- [Hands-first research plan](docs/prosthetic_bci_research_plan.md)
+- [Hybrid architecture](docs/hands_first_hybrid_architecture.md)
+- [Dataset verification addendum](docs/dataset_verification_addendum.md)
+
 ## Research integrity
 
 This software is an educational research prototype. It is not a medical device and must not
