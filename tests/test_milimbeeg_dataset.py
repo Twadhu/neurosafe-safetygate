@@ -70,7 +70,7 @@ def test_cross_subject_evaluation_writes_hand_reports(tmp_path, monkeypatch):
     monkeypatch.setattr(
         milimb,
         "load_milimbeeg_hand_epochs",
-        lambda subjects, data_dir: (x, labels, subjects, origins),
+        lambda requested_subjects, data_dir: (x, labels, groups, origins),
     )
 
     result = milimb.run_milimbeeg_hand_evaluation(
