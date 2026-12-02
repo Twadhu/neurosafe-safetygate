@@ -9,6 +9,8 @@ from .eeg_pipeline import (
     run_model_benchmark,
     train_subject_model,
 )
+from .finger_bci_dataset import inspect_finger_bci_dataset
+from .hand_selection import run_bciciv2a_hand_selection
 from .robot_simulator import run_robot_demo
 from .safety_gate import SafetyGate, SafetyGateConfig
 from .simulation import run_experiment, run_threshold_sweep
@@ -23,10 +25,27 @@ def _parse_subjects(value: str) -> set[int]:
     for item in value.split(","):
         if "-" in item:
             start, end = (int(number) for number in item.split("-", 1))
+            if end < start:
+                raise ValueError("Subject ranges must be ascending")
             subjects.update(range(start, end + 1))
         else:
             subjects.add(int(item))
     return subjects
+
+
+def _parse_session(value: str) -> str | int | None:
+    normalized = value.strip().lower()
+    if normalized == "offline":
+        return "offline"
+    if normalized == "all":
+        return "all"
+    try:
+        session = int(normalized)
+    except ValueError as exc:
+        raise ValueError("Session must be 'offline', 'all', or a session number") from exc
+    if session < 1:
+        raise ValueError("Online session numbers start at 1")
+    return session
 
 
 def main() -> None:
@@ -72,6 +91,27 @@ def main() -> None:
     benchmark.add_argument("--data-dir", default=".cache/mne")
     benchmark.add_argument("--output-dir", default="artifacts/physionet_benchmark")
 
+    hand_selection = subparsers.add_parser(
+        "evaluate-hand-selection",
+        help="Evaluate left/right hand imagery on BCI Competition IV-2a",
+    )
+    hand_selection.add_argument("--subjects", default="1-9")
+    hand_selection.add_argument("--data-dir", default="data/raw/bci_iv_2a")
+    hand_selection.add_argument(
+        "--output-dir",
+        default="artifacts/bci_iv_2a_hand_selection",
+    )
+
+    finger_inspect = subparsers.add_parser(
+        "inspect-finger-bci",
+        help="Count finger-task events without loading the large EEG arrays",
+    )
+    finger_inspect.add_argument("--data-dir", default="data/raw/finger_bci")
+    finger_inspect.add_argument("--task", choices=("MI", "ME"), default="MI")
+    finger_inspect.add_argument("--subjects", default="1-21")
+    finger_inspect.add_argument("--session", default="offline")
+    finger_inspect.add_argument("--classes", type=int, choices=(2, 3, 4), default=4)
+
     args = parser.parse_args()
     if args.command == "simulate":
         gate = SafetyGate(_config(args.config))
@@ -110,6 +150,22 @@ def main() -> None:
             _parse_subjects(args.subjects),
             data_dir=args.data_dir,
             output_dir=args.output_dir,
+        )
+        print(json.dumps(result, indent=2))
+    elif args.command == "evaluate-hand-selection":
+        result = run_bciciv2a_hand_selection(
+            args.data_dir,
+            subjects=_parse_subjects(args.subjects),
+            output_dir=args.output_dir,
+        )
+        print(json.dumps(result, indent=2))
+    elif args.command == "inspect-finger-bci":
+        result = inspect_finger_bci_dataset(
+            args.data_dir,
+            task=args.task,
+            subjects=_parse_subjects(args.subjects),
+            session=_parse_session(args.session),
+            class_count=args.classes,
         )
         print(json.dumps(result, indent=2))
 
