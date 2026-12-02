@@ -223,6 +223,8 @@ Each hand should contain:
 - Little finger.
 - Wrist rotation and flexion/extension.
 
+The digital twin models all five fingers, but the CMU individual-finger dataset labels only thumb, index, middle, and pinky of the dominant right hand. Ring-finger EEG control and detailed left-hand gesture decoding require separate supporting data; an animated ring finger is not evidence of a decoded ring-finger command.
+
 Each finger should expose configurable joints and safe ranges. The simulator should support:
 - Open-hand pose.
 - Closed-hand pose.
