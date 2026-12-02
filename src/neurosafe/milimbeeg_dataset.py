@@ -218,7 +218,6 @@ def run_milimbeeg_hand_evaluation(
         raise RuntimeError("EEG dependencies are required. Install with: pip install -e '.[eeg]'") from exc
 
     from .eeg_pipeline import LogVarianceTransformer, participant_splits
-    from .metrics import expected_calibration_error
     from .selective import select_confidence_threshold
 
     subject_ids = _validated_subjects(subjects)
@@ -314,9 +313,6 @@ def run_milimbeeg_hand_evaluation(
             }
         )
 
-        test_origins = [
-            origin for origin, keep in zip(origins, test_indices == test_indices, strict=True)
-        ]
         # Preserve the original trial metadata for this held-out participant.
         test_origins = [origin for origin in origins if origin["subject"] == held_out]
         if len(test_origins) != len(truth):
@@ -368,6 +364,8 @@ def run_milimbeeg_hand_evaluation(
         "evaluation": "Leave-one-participant-out with a separate validation participant for threshold selection",
         "model": "8-30 Hz log-variance + StandardScaler + logistic regression",
         "mean_balanced_accuracy": float(np.mean(balanced_scores)),
+        "mean_macro_f1": float(np.mean([row["macro_f1"] for row in participant_rows])),
+        "mean_accuracy": float(np.mean([row["accuracy"] for row in participant_rows])),
         "std_balanced_accuracy": float(np.std(balanced_scores, ddof=1)),
         "mean_confidence_threshold": float(np.mean(thresholds)),
         "mean_movement_coverage": float(np.mean([row["movement_coverage"] for row in participant_rows])),
@@ -378,7 +376,7 @@ def run_milimbeeg_hand_evaluation(
         "participant_results_csv": str(participants_path),
         "predictions_csv": str(predictions_path),
         "model_path": str(model_path),
+        "summary_json": str(summary_path),
     }
     summary_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    payload["summary_json"] = str(summary_path)
     return payload
