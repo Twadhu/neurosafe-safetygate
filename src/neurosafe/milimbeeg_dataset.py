@@ -82,12 +82,14 @@ def load_milimbeeg_hand_epochs(
             ) from exc
         dataset = MILimbEEG()
 
-    cache_root = Path(data_dir)
+    cache_root = Path(data_dir).resolve()
     cache_root.mkdir(parents=True, exist_ok=True)
     # Pin this process to NEMAR so a temporary NEMAR failure does not silently
     # fall back to the upstream whole-dataset archive.
     previous_provider = os.environ.get("MOABB_DOWNLOAD_PROVIDER")
+    previous_mne_data = os.environ.get("MNE_DATA")
     os.environ["MOABB_DOWNLOAD_PROVIDER"] = "nemar"
+    os.environ["MNE_DATA"] = str(cache_root)
     try:
         recordings = dataset.get_data(
             subjects=selected_subjects,
@@ -98,6 +100,10 @@ def load_milimbeeg_hand_epochs(
             os.environ.pop("MOABB_DOWNLOAD_PROVIDER", None)
         else:
             os.environ["MOABB_DOWNLOAD_PROVIDER"] = previous_provider
+        if previous_mne_data is None:
+            os.environ.pop("MNE_DATA", None)
+        else:
+            os.environ["MNE_DATA"] = previous_mne_data
 
     all_x: list[np.ndarray] = []
     all_y: list[np.ndarray] = []
