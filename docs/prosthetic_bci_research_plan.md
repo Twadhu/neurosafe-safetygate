@@ -9,7 +9,20 @@ This plan supersedes the earlier four-limb direction. The approved scope is:
 - **Optimization priority:** balance classification quality, end-to-end latency, and movement stability.
 - **Future extension:** lower-limb prostheses remain a later phase. Do not implement or benchmark leg control as part of the initial hands-first milestone.
 
-The current robot, ROS 2, Gazebo, and steering experiments remain historical software-validation references. Preserve their code and tests while making the bilateral hand simulator the planned primary demonstrator. Do not claim that the hand simulator or new hand decoder is implemented until it exists and passes tests.
+The current robot, ROS 2, Gazebo, and steering experiments remain historical software-validation references. Preserve their code and tests while making the bilateral hand simulator the primary demonstrator. A deterministic whole-hand kinematic core and MILimbEEG evaluation pipeline are now present in the research branch. The real dataset run, rendered 3D hands, and complete recorded-EEG-to-hand replay remain pending.
+
+## 2.1 Implementation status in the research branch
+
+| Area | Current state | Evidence boundary |
+|---|---|---|
+| PhysioNet EEG baseline | Existing | The committed result remains a 10-participant pilot |
+| BCI IV-2a hand-selection adapter | Implemented in code | Real GDF evaluation still needs to be run |
+| MILimbEEG hand-intent loader and evaluator | Implemented in code | Automated tests use synthetic MNE data; no real MILimbEEG result is claimed yet |
+| SafetyGate mapping for hand predictions | Implemented in the evaluation path | Requires evaluation on real held-out participant data |
+| Bilateral whole-hand kinematic core | Implemented in code | Unit tests cover coupled grasp motion, restricted speed, HOLD, and SAFE_STOP |
+| Rendered 3D bilateral hands | Not yet implemented | Planned after real-data baseline checks |
+| MOVING2024 open/close and wrist decoder | Not yet implemented | Separate right-hand experiment |
+| Streaming replay and live EEG | Not yet implemented | Later phase; no physical hardware control |
 
 ## 2. Research question and hypothesis
 
@@ -388,10 +401,10 @@ Do not use a visually impressive animation as a substitute for measured decoding
 **Exit:** separate reports for bilateral hand closing and the supported right-hand movement primitives. No finger-specific or left-wrist claims.
 
 ### Phase 4: hybrid bilateral hand digital twin
-- Implement both articulated virtual hands.
-- Add semantic action interface and deterministic joint controller.
-- Connect SafetyGate to the virtual joints.
-- Add audit panel and replay controls.
+- Extend the committed deterministic whole-hand kinematic core with a rendered bilateral hand model.
+- Keep all five fingers coupled through the predefined grasp synergy; do not add individual finger commands.
+- Connect the MILimbEEG output and SafetyGate result to the local joint controller.
+- Add an audit panel and replay controls.
 
 **Exit:** replayed semantic actions move the correct virtual hand, joint constraints hold, and every rejection is logged.
 
