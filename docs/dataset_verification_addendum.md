@@ -1,30 +1,85 @@
-# Dataset verification addendum
+# Dataset verification addendum: hands-first scope
 
-This addendum records the exact dataset properties checked during the December 2026 research review. Use it to update the main proposal and data-loader acceptance checklist.
+This addendum records the dataset facts relevant to the approved bilateral virtual-hand research plan. The data sources serve different experiments and must not be pooled into one unsupported label space.
 
-## Verified details
+## 1. Core hand datasets
 
-- **MILimbEEG / NEMAR nm000328:** 60 participants, 16 dry EEG channels, 125 Hz, over 8,680 four-second recordings. NEMAR's participant metadata lists 2 amputees: both upper limbs and right lower limb below the knee. The cohort is mixed, mostly healthy. Do not claim a large amputee cohort: the amputee-specific sample is only two people. Classes include left/right hand closing and left/right dorsal/plantar foot flexion, plus rest. Dataset page: https://nemar.org/dataset/nm000328
-- **MOVING2024 / NEMAR nm000293:** 11 healthy participants; 32 dry EEG channels plus 3 miscellaneous channels at 500 Hz. The task labels are rest, open/close, wrist rotation, and finger tapping, with motor imagery and motor execution phases. Virtual Glove kinematics are synchronized. It is a right-hand task, not a bilateral independent-finger prosthesis dataset. Dataset page: https://nemar.org/dataset/nm000293
-- **Finger Motor Imagery / NEMAR on008446:** 20 participants, 65 channels (62 EEG, 2 reference, 1 marker) at 512 Hz. The cue markers distinguish thumb, index, middle, ring, and pinky finger imagery in random and sequential cue-order blocks. It is suitable for finger-class experiments, but does not by itself establish continuous finger-joint trajectories or independent simultaneous finger control. Dataset page: https://nemar.org/dataset/on008446
-- **Cho et al. 2017 / NEMAR nm000245:** an additional candidate with 52 healthy participants performing left/right kinesthetic finger-movement imagery, 64 EEG and 4 EMG channels at 512 Hz. This is not the same as five independently labelled finger classes. Dataset page: https://nemar.org/dataset/nm000245
-- **PoloHortiguela2025 / NEMAR nm000302:** 6 healthy participants, two sessions (static and moving exoskeleton), 28 EEG plus 4 EOG channels at 250 Hz. Labels are rest and a combined motor-imagery task for dominant-foot ankle dorsiflexion/plantarflexion. The labels do not distinguish dorsiflexion from plantarflexion as separate classes. Dataset page: https://nemar.org/dataset/nm000302
-- **BNCI 2014-001 / BCI Competition IV-2a:** 9 healthy participants, two sessions, 22 EEG plus 3 EOG channels at 250 Hz, four imagery classes: left hand, right hand, feet, and tongue. Dataset page: https://nemar.org/dataset/nm000139
+### PhysioNet EEG Motor Movement/Imagery Dataset (EEGMMIDB)
+- 109 volunteers in the dataset.
+- 64 EEG channels sampled at 160 Hz.
+- Runs 4, 8, and 12 are the imagined unilateral fist task runs used by the current project baseline.
+- These runs support rest and left/right imagined fist movement when event labels are interpreted with the run context.
+- The same event codes have different meanings in bilateral hand/foot runs. Never map T1/T2 without checking the run.
+- No individual finger classes or continuous finger-joint kinematics are supplied.
+- Dataset: https://physionet.org/content/eegmmidb/1.0.0/
 
-## Consequences for the experiment
+### BCI Competition IV-2a / BNCI 2014-001
+- 9 participants, 22 EEG plus 3 EOG channels, 250 Hz, two sessions.
+- Four imagery classes: left hand, right hand, feet, and tongue.
+- Use for left/right hand-selection benchmarking; retain the four-class task when reproducing the full benchmark.
+- Does not provide individual finger classes or continuous hand-joint trajectories.
+- Dataset: https://nemar.org/dataset/nm000139
 
-1. Use MILimbEEG for separate left/right hand and foot movement class experiments, but report amputee-subgroup findings as exploratory only because n=2.
-2. Use MOVING2024 for right-hand open/close, wrist rotation, finger tapping, and synchronized glove-kinematic experiments. Report imagery and execution separately.
-3. Use on008446 for five-way finger imagery classification. Do not call this continuous prosthesis control.
-4. Use nm000302 for rest-versus-ankle-imagery detection, not a two-way dorsiflexion-versus-plantarflexion classifier.
-5. Use BNCI 2014-001 as a widely used four-class benchmark, not as evidence for finger or independent leg control.
-6. Before training, inspect the actual event files and subject/session metadata, verify licenses and citations, and test loader output counts against the dataset manifest. Never infer a label that the dataset does not encode.
+### MOVING2024
+- 11 healthy participants, one session each.
+- 32 dry EEG channels at 500 Hz, plus 3 miscellaneous channels in the acquisition description.
+- Right-hand tasks: open/close, wrist rotation, and finger tapping, with rest.
+- The protocol contains separate motor-imagery and motor-execution phases and synchronized Virtual Glove hand-kinematic tracking.
+- Use motor-imagery data for intent decoding. Keep execution phases separate.
+- Use verified synchronized glove trajectories as continuous targets only after checking timing, coordinate definitions, units, and missing samples.
+- The action order is fixed within blocks and rest has more trials than each movement class. Random trial-level splitting alone does not remove sequence/order confounding.
+- It is a right-hand dataset; it does not validate detailed left-hand gesture decoding.
+- Dataset: https://nemar.org/dataset/nm000293
+- Original paper: https://pmc.ncbi.nlm.nih.gov/articles/PMC11359383/
 
-## Sources
+### Random and Sequential Order Finger Motor Imagery
+- 20 participants.
+- 65 recorded channels: 62 EEG, 2 reference, and 1 marker channel.
+- Sampling rate: 512 Hz.
+- Cue markers distinguish thumb, index, middle, ring, and pinky finger classes.
+- Random and sequential cue-order blocks allow cue-order transfer experiments.
+- Supports five-class finger imagery classification; it does not itself establish continuous joint-angle prediction or simultaneous independent five-finger actuation.
+- Dataset: https://nemar.org/dataset/on008446
 
-- NEMAR MILimbEEG: https://nemar.org/dataset/nm000328
-- NEMAR MOVING2024: https://nemar.org/dataset/nm000293
-- NEMAR Finger Motor Imagery: https://nemar.org/dataset/on008446
-- NEMAR Cho et al. 2017: https://nemar.org/dataset/nm000245
-- NEMAR ankle imagery: https://nemar.org/dataset/nm000302
-- NEMAR BNCI 2014-001: https://nemar.org/dataset/nm000139
+## 2. Optional external robustness dataset
+
+### MILimbEEG
+- 60 participants, 16 dry EEG channels, 125 Hz, and more than 8,680 four-second recordings.
+- Includes left/right hand closing and left/right foot movement labels.
+- The NEMAR participant metadata lists only two amputee participants. Any amputee subgroup analysis must therefore be labelled exploratory and must not be generalized to the amputee population.
+- Keep this as optional robustness evidence, not the main source for detailed finger control.
+- Dataset: https://nemar.org/dataset/nm000328
+
+## 3. Recommended experiment-to-dataset mapping
+
+| Experiment | Primary data | Secondary data | Output claim allowed |
+|---|---|---|---|
+| Left/right hand selection | PhysioNet EEGMMIDB | BCI IV-2a | Participant-disjoint hand laterality decoding on the tested datasets |
+| Open/close gesture | MOVING2024 imagery | MILimbEEG hand closing for a separate task | Recognition of the dataset's labelled hand action |
+| Wrist rotation | MOVING2024 imagery | None identified in this plan | Recognition of the MOVING wrist-rotation class |
+| Finger tapping | MOVING2024 imagery | Finger imagery dataset for a separate task | Recognition of the dataset's finger-tapping or finger-cue labels, not interchangeable tasks |
+| Five-way finger imagery | on008446 | None required initially | Classification of the five cued finger classes |
+| Continuous hand kinematics | MOVING2024 synchronized Virtual Glove | None until another validated paired dataset is found | Kinematic prediction only if target synchronization and units are verified |
+
+## 4. Required pre-training verification
+
+For every selected version:
+1. Pin dataset version, DOI, license, and citation.
+2. Inspect participant and session metadata.
+3. Verify channel names, sampling rate, units, reference, and event markers.
+4. Count trials per participant, session, condition, and class.
+5. Keep motor imagery and motor execution phases distinct.
+6. Check sequence order and class imbalance.
+7. For continuous kinematics, verify EEG-to-glove timestamp alignment, units, missing values, and coordinate conventions.
+8. Save the manifest and loader-validation output with each experiment.
+9. Record exclusions and reasons.
+10. Do not infer left-hand, finger, or continuous trajectory labels absent from the source data.
+
+## 5. Sources
+
+- PhysioNet EEGMMIDB: https://physionet.org/content/eegmmidb/1.0.0/
+- BCI IV-2a / BNCI 2014-001: https://nemar.org/dataset/nm000139
+- MOVING2024: https://nemar.org/dataset/nm000293
+- MOVING2024 paper: https://pmc.ncbi.nlm.nih.gov/articles/PMC11359383/
+- Finger Motor Imagery: https://nemar.org/dataset/on008446
+- MILimbEEG: https://nemar.org/dataset/nm000328
