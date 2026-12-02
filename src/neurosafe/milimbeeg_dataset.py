@@ -34,10 +34,13 @@ HAND_CLASS_NAMES = {
 }
 
 
-def _validated_subjects(subjects: Iterable[int]) -> list[int]:
+def _validated_subjects(
+    subjects: Iterable[int],
+    minimum: int = 1,
+) -> list[int]:
     selected = sorted({int(subject) for subject in subjects})
-    if len(selected) < 4:
-        raise ValueError("MILimbEEG cross-subject evaluation requires at least four participants")
+    if len(selected) < minimum:
+        raise ValueError(f"MILimbEEG requires at least {minimum} selected participants")
     if any(subject < 1 or subject > 60 for subject in selected):
         raise ValueError("MILimbEEG subject IDs must be between 1 and 60")
     return selected
@@ -231,7 +234,7 @@ def run_milimbeeg_hand_evaluation(
     from .eeg_pipeline import LogVarianceTransformer, participant_splits
     from .selective import select_confidence_threshold
 
-    subject_ids = _validated_subjects(subjects)
+    subject_ids = _validated_subjects(subjects, minimum=4)
     x, y, groups, origins = load_milimbeeg_hand_epochs(subject_ids, data_dir=data_dir)
     if len(np.unique(groups)) < 4:
         raise ValueError("At least four participants must remain after data loading")
@@ -257,6 +260,8 @@ def run_milimbeeg_hand_evaluation(
     output.mkdir(parents=True, exist_ok=True)
     participant_rows: list[dict[str, object]] = []
     prediction_rows: list[dict[str, object]] = []
+    all_truth: list[int] = []
+    all_predictions: list[int] = []
 
     for train_indices, test_indices, held_out in participant_splits(groups):
         held_out_position = subject_ids.index(held_out)
@@ -303,7 +308,18 @@ def run_milimbeeg_hand_evaluation(
                 "trials": len(truth),
                 "accuracy": float(np.mean(predictions == truth)),
                 "balanced_accuracy": float(balanced_accuracy_score(truth, predictions)),
-                "macro_f1": float(f1_score(truth, predictions, labels=[0, 1, 2], average="macro", zero_division=0)),
+                "macro_f1": float(
+                    f1_score(
+                        truth,
+                        predictions,
+                        labels=[0, 1, 2],
+                        average="macro",
+                        zero_division=0,
+                    )
+                ),
+                "confusion_matrix": json.dumps(
+                    confusion_matrix(truth, predictions, labels=[0, 1, 2]).tolist()
+                ),
                 "confidence_threshold": float(threshold),
                 "movement_coverage": (
                     accepted_movement_count / movement_count if movement_count else 0.0
@@ -326,6 +342,8 @@ def run_milimbeeg_hand_evaluation(
             }
         )
 
+        all_truth.extend(int(value) for value in truth)
+        all_predictions.extend(int(value) for value in predictions)
         # Preserve the original trial metadata for this held-out participant.
         test_origins = [origin for origin in origins if origin["subject"] == held_out]
         if len(test_origins) != len(truth):
@@ -379,6 +397,9 @@ def run_milimbeeg_hand_evaluation(
         "mean_balanced_accuracy": float(np.mean(balanced_scores)),
         "mean_macro_f1": float(np.mean([row["macro_f1"] for row in participant_rows])),
         "mean_accuracy": float(np.mean([row["accuracy"] for row in participant_rows])),
+        "overall_confusion_matrix": confusion_matrix(
+            all_truth, all_predictions, labels=[0, 1, 2]
+        ).tolist(),
         "std_balanced_accuracy": float(np.std(balanced_scores, ddof=1)),
         "mean_confidence_threshold": float(np.mean(thresholds)),
         "mean_movement_coverage": float(np.mean([row["movement_coverage"] for row in participant_rows])),
