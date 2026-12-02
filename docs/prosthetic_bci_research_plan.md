@@ -11,7 +11,7 @@ This plan supersedes the earlier four-limb direction. The approved scope is:
 
 The current robot, ROS 2, Gazebo, and steering experiments remain historical software-validation references. Preserve their code and tests while making the bilateral hand simulator the primary demonstrator. A deterministic whole-hand kinematic core and MILimbEEG evaluation pipeline are now present in the research branch. The real dataset run, rendered 3D hands, and complete recorded-EEG-to-hand replay remain pending.
 
-## 2.1 Implementation status in the research branch
+### Current implementation status in the research branch
 
 | Area | Current state | Evidence boundary |
 |---|---|---|
