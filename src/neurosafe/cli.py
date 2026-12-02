@@ -10,6 +10,7 @@ from .eeg_pipeline import (
     train_subject_model,
 )
 from .hand_selection import run_bciciv2a_hand_selection
+from .hand_simulator import run_hand_demo
 from .milimbeeg_dataset import run_milimbeeg_hand_evaluation
 from .robot_simulator import run_robot_demo
 from .safety_gate import SafetyGate, SafetyGateConfig
@@ -51,6 +52,12 @@ def main() -> None:
 
     robot = subparsers.add_parser("robot-demo", help="Run the deterministic 2D robot demo")
     robot.add_argument("--output", default="artifacts/robot_demo.csv")
+
+    hand = subparsers.add_parser(
+        "hand-demo",
+        help="Run the deterministic bilateral whole-hand kinematic demo",
+    )
+    hand.add_argument("--output", default="artifacts/hand_demo.csv")
 
     eeg = subparsers.add_parser("train-eeg", help="Train the PhysioNet CSP + LDA baseline")
     eeg.add_argument("--subject", type=int, default=1)
@@ -116,6 +123,10 @@ def main() -> None:
         records = run_robot_demo(args.output)
         print(json.dumps([record.__dict__ for record in records], indent=2))
         print(f"Robot path: {Path(args.output).resolve()}")
+    elif args.command == "hand-demo":
+        records = run_hand_demo(args.output)
+        print(json.dumps([record.__dict__ for record in records], indent=2))
+        print(f"Hand motion log: {Path(args.output).resolve()}")
     elif args.command == "train-eeg":
         result = train_subject_model(args.subject, args.output)
         print(json.dumps(result.__dict__, indent=2))
