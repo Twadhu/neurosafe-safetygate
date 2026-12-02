@@ -25,50 +25,63 @@ This is a hypothesis to test, not a result already established.
 
 ## 3. Scope and movement vocabulary
 
-### 3.1 Initial control vocabulary
+### 3.1 First demonstrator: hand-level control only
 
-Build the first demonstrator around the following staged movement set:
+The first demonstrator controls two virtual prosthetic hands using a small, evidence-backed action set.
 
-| Stage | Intent or movement | Initial representation |
+| Stage | Intent or movement | Evidence and representation |
 |---|---|---|
-| 1 | No movement / rest | HOLD |
-| 1 | Select left hand | Effector selection |
-| 1 | Select right hand | Effector selection |
-| 2 | Open hand | Discrete movement primitive |
-| 2 | Close hand / grasp pose | Discrete movement primitive |
-| 2 | Wrist rotation | Discrete movement primitive |
-| 3 | Finger tapping | Discrete movement primitive |
-| 3 | Thumb, index, middle, little finger | One-at-a-time finger imagery; dataset-supported classes only |
-| 4 | Smooth finger and wrist trajectories | Continuous targets only where synchronized kinematic labels support them |
+| 1 | No movement / rest | `HOLD`; never treat rest as an open-hand command |
+| 1 | Close left hand | `CLOSE_LEFT_HAND`; MILimbEEG motor-imagery class |
+| 1 | Close right hand | `CLOSE_RIGHT_HAND`; MILimbEEG motor-imagery class |
+| 2 | Right-hand open/close movement | `RIGHT_HAND_OPEN_CLOSE`; MOVING2024 class, right hand only |
+| 2 | Right-wrist rotation | `RIGHT_WRIST_ROTATION`; MOVING2024 class, right hand only |
+| Deferred | Independent finger selection or tapping | Outside the current milestone |
+| Deferred | Continuous finger/joint-angle decoding | Outside the current milestone |
 
-Do not imply that all these movements are decoded from one dataset. The vocabulary is the target interface; each model capability must be linked to a dataset and separately evaluated.
+The virtual hands may contain five visible fingers, but the first controller moves them together through a predefined whole-hand grasp synergy. It does not decode separate finger commands. The default open pose is a simulator starting state; a REST/HOLD prediction must keep the current safe pose rather than automatically opening or closing the hand.
+
+Do not imply that one dataset supports every action. Each decoder output must be tied to the dataset and condition that actually support it.
 
 ### 3.2 Bilateral simulation versus bilateral evidence
 
-The virtual model should contain left and right prosthetic hands from the start. However, the available detailed MOVING2024 task is right-hand only. Use datasets with left/right hand imagery to evaluate laterality, and use MOVING2024 for the specific right-hand gesture and glove-kinematic experiments it supports.
+The digital twin contains left and right hands. MILimbEEG supplies separate left-hand-closing and right-hand-closing imagery classes, so it is the primary source for bilateral hand-closing experiments. MOVING2024 supplies open/close and wrist-rotation imagery for the right hand only.
 
-A mirrored left-hand animation may be used as a clearly labelled visualization placeholder, but it must not be presented as a validated left-hand gesture decoder. A claim of bilateral detailed gesture control requires left-hand training/evaluation evidence or a new left-hand recording protocol.
+Do not mirror a right-hand MOVING2024 prediction and describe it as validated left-hand gesture decoding. The left hand may display a mirrored pose for visualization, but only the left-hand-closing action from MILimbEEG is supported by the current bilateral dataset plan.
 
 ### 3.3 Finger-control boundary
 
-The CMU individual-finger EEG-BCI dataset supplies four right-hand finger classes: thumb, index, middle, and pinky. It supports one-finger-at-a-time imagery and execution experiments, including real-time robotic feedback in the original study. It does not include a ring-finger class, and its cue labels do not automatically provide continuous joint angles for every finger.
+Independent finger decoding is deliberately deferred. The CMU individual-finger dataset is approximately 502.77 GB and is licensed CC BY-NC 4.0. The five-finger NEMAR imagery dataset is also outside the current milestone. Neither dataset is required to establish the first bilateral hand-level research result.
 
-Start with one finger at a time. Map a recognized finger class to a predefined, bounded virtual finger movement. Use the separate NEMAR five-finger imagery dataset only as a distinct experiment for ring-finger coverage. Treat simultaneous multi-finger control as a later multi-label task requiring suitable recordings and evaluation.
+Do not download the CMU dataset, add finger-specific model code, or spend cloud credit on finger experiments during this phase. Reconsider finger control only after the hand-level pipeline has reproducible results and a clear research reason to expand.
 
 ## 4. Dataset strategy and scientific boundaries
 
-Use dataset-specific experiments and adapters. Do not concatenate unrelated protocols into one label space.
+Use dataset-specific experiments and adapters. Do not concatenate unrelated protocols into one unsupported label space.
 
-| Dataset | Priority | Valid initial use | Important limitation |
+| Dataset | Priority | Valid use in this project | Important limitation |
 |---|---|---|---|
-| PhysioNet EEGMMIDB | Core baseline | Rest and imagined left/right unilateral fist movement in the appropriate runs | Run-dependent T1/T2 meanings; no individual finger or continuous hand-joint labels |
-| BCI Competition IV-2a / BNCI 2014-001 | Core laterality benchmark | Left hand, right hand, feet, tongue imagery; use hand classes for hand selection | Does not provide individual finger control |
-| MOVING2024 | Primary detailed-hand dataset | Right-hand open/close, wrist rotation, finger tapping, with synchronized Virtual Glove kinematics | 11 healthy participants, one session, fixed action order; right hand only |
-| CMU individual-finger EEG-BCI (Ding et al., 2025) | Primary fine-finger dataset | Right-hand thumb, index, middle, pinky; MI and ME; 21 selected participants; 128 channels at 1024 Hz | No ring finger; right hand only; large 502.77 GB download; CC BY-NC 4.0 non-commercial license |
-| Finger Motor Imagery / NEMAR on008446 | Secondary finger experiment | Five cue classes: thumb, index, middle, ring, little finger | Different protocol; finger imagery classification is not continuous joint control or simultaneous independent actuation |
-| MILimbEEG | Optional external robustness study | Left/right hand closing and a small exploratory clinical subgroup analysis | Only two amputee participants are listed; not enough for a general amputee-performance claim |
+| MILimbEEG / NEMAR nm000328 | Primary bilateral hand-intent dataset | Rest, left-hand closing, and right-hand closing motor imagery | 60 participants, 16 dry EEG channels, 125 Hz; only two participants are listed as amputees, so this is not clinical validation |
+| PhysioNet EEGMMIDB | Existing core baseline | Rest and imagined left/right unilateral fist movement in the appropriate runs | Existing NeuroSafe result is a 10-participant pilot; run-dependent event meanings |
+| BCI Competition IV-2a / BNCI 2014-001 | Independent laterality benchmark | Left-hand and right-hand imagery; full four-class reproduction where required | 9 participants, 22 EEG plus 3 EOG channels, 250 Hz |
+| MOVING2024 | Secondary hand-movement dataset | Right-hand open/close and wrist-rotation imagery; synchronized glove data for later kinematic analysis | 11 healthy participants, one session, fixed action order; right hand only |
+| CMU individual-finger EEG-BCI | Deferred | No use in the current milestone | Approximately 502.77 GB; CC BY-NC 4.0; finger-level and right-hand only |
+| Finger Motor Imagery / NEMAR on008446 | Deferred | No use in the current milestone | Separate five-finger protocol; not required for hand-level control |
 
 ### 4.1 Dataset-specific rules
+
+**MILimbEEG / NEMAR nm000328**
+- Use the NEMAR dataset version v1.0.0 and record its DOI, license, and citation.
+- The dataset contains 60 participants, 16 dry EEG channels, 125 Hz sampling, and 4-second trials. The NEMAR record reports approximately 1.10 GB for the complete dataset; its download page also offers a smaller archive and participant-selective access.
+- Use motor-imagery recordings only for the first intention decoder. Do not mix motor execution and motor imagery.
+- The first classifier uses only `rest`, `clh` (left-hand closing), and `crh` (right-hand closing). Exclude foot classes and the initial eyes-open baseline from this classifier.
+- Use MOABB 1.7.2 or later to request selected participant IDs. Start with a small participant subset and keep its cache under `.cache/milimbeeg/`, which is ignored by Git.
+- Split by participant before model fitting, threshold selection, or window generation. Keep every trial and all derived windows from one participant in the same fold.
+- The NEMAR metadata lists only two participants with amputations. Any analysis of them is exploratory and cannot support a general amputee-performance claim.
+- Dataset: https://www.nemar.org/dataset/nm000328
+- Dataset DOI: https://doi.org/10.82901/nemar.nm000328
+- Original paper: https://doi.org/10.1016/j.dib.2023.109540
+- License: CC BY 4.0.
 
 **PhysioNet EEGMMIDB**
 - Use the appropriate imagined unilateral fist runs for left/right hand decoding.
@@ -76,52 +89,41 @@ Use dataset-specific experiments and adapters. Do not concatenate unrelated prot
 - Do not merge bilateral both-fists or both-feet runs into the same unilateral left/right label mapping.
 - Retain the existing 10-participant pilot as a reproducible baseline, not as proof of broad generalization.
 - Expand subject coverage only after the loader, event mapping, and fold logic are verified.
+- Dataset: https://physionet.org/content/eegmmidb/1.0.0/
 
 **BCI Competition IV-2a**
-- Use left-hand and right-hand imagery as a separate laterality benchmark.
-- Keep feet and tongue classes in the four-class experiment when reproducing the full benchmark.
-- Report the hand-only subset separately if the task is reduced to left versus right hand.
-
-**CMU individual-finger EEG-BCI dataset (Ding et al., 2025)**
-- Use the Figshare version 2 dataset for individual-finger motor imagery and movement-execution experiments.
-- The study reports 21 right-handed, able-bodied participants who completed the main study. Sixteen participants completed additional sessions.
-- The acquisition used 128-channel EEG at 1024 Hz. The public dataset is approximately 502.77 GB and is licensed CC BY-NC 4.0.
-- The four finger labels are thumb, index, middle, and pinky. There is no ring-finger label in this dataset.
-- Keep MI and ME data separate. Use MI as the primary intention-decoding task and ME as a separate comparison condition.
-- The study's 21 participants were selected after screening; its reported online results are not a cross-participant baseline for NeuroSafe.
-- Do not commit the dataset to GitHub. Do not use it commercially without permission or a suitable separate license.
-- Dataset: https://doi.org/10.1184/R1/29104040
-- Paper: https://doi.org/10.1038/s41467-025-61064-x
+- Use the labelled training-session files A01T.gdf through A09T.gdf for the current supervised hand-selection benchmark.
+- Event 769 is left hand and 770 is right hand. Feet (771) and tongue (772) are excluded from the binary hand-only experiment.
+- Event 1023 marks a rejected trial. Record exclusions and their reasons.
+- Do not use the unlabelled evaluation-session files for supervised fitting or scoring.
+- Official download: https://www.bbci.de/competition/iv/download/
+- Dataset description: https://www.bbci.de/competition/IV/desc_2a.pdf
 
 **MOVING2024**
-- Treat motor-imagery and motor-execution segments as distinct conditions.
-- Use motor-imagery epochs for EEG intent-decoding experiments.
-- Use synchronized Virtual Glove kinematics as continuous movement targets only after verifying timestamps, coordinate definitions, missing samples, and alignment with EEG.
-- Report motor-execution results separately; do not mix them into the imagery test set.
-- Account for the fixed movement order and class imbalance. Random trial-level splitting alone does not remove order confounding.
-- Do not claim left-hand coverage from this right-hand dataset.
+- Use motor-imagery epochs for intent decoding and keep motor-execution epochs separate.
+- The current milestone uses only the right-hand open/close and wrist-rotation classes. Finger tapping is excluded from the hand-level milestone.
+- The dataset has 11 healthy participants, 32 dry EEG channels at 500 Hz, and synchronized Virtual Glove hand-kinematic tracking.
+- Use synchronized glove kinematics as continuous movement targets only after verifying timestamps, coordinate definitions, units, missing samples, and alignment with EEG.
+- The action order is fixed within blocks. Random trial-level splitting alone does not remove order confounding.
+- Do not claim left-hand open/close or wrist-rotation decoding from this right-hand dataset.
+- Dataset: https://www.nemar.org/dataset/nm000293
+- Original paper: https://pmc.ncbi.nlm.nih.gov/articles/PMC11359383/
+- License: CC BY 4.0.
 
-**Finger Motor Imagery**
-- Validate event markers for all five finger classes before training.
-- Compare random and sequential cue-order blocks.
-- Test whether performance transfers between cue-order conditions and participants.
-- Treat one-finger-at-a-time classification as the initial task.
-- Do not infer continuous finger angles from cue labels.
-
-**MILimbEEG**
-- Keep as optional evidence for robustness and future clinical relevance.
-- Report the amputee subgroup separately and explicitly as exploratory because the listed subgroup is only two participants.
-- Do not claim representative clinical validation.
+**Deferred finger datasets**
+- CMU individual-finger EEG-BCI and NEMAR on008446 are research options for a later phase only.
+- Do not download, cache, train, or benchmark these datasets as part of the current hands-only milestone.
+- Do not add finger-specific action labels to the active decoder until a separate scope decision is made.
 
 ### 4.2 Data acceptance checklist
 
 Before any dataset enters model training:
 1. Pin the exact dataset version and record its DOI, license, and citation.
-2. Inspect BIDS metadata, participant/session files, event markers, and channel types.
+2. Inspect participant/session metadata, event markers, and channel types.
 3. Verify sampling frequency, channel order, units, reference, and missing-channel handling.
 4. Count trials by participant, session, condition, and class.
 5. Verify that cue timing and EEG windows do not overlap adjacent trials or cross annotation boundaries.
-6. For glove data, verify synchronization and kinematic units before using regression targets.
+6. For glove data, verify synchronization and kinematic units before using movement targets.
 7. Save a machine-readable dataset manifest and loader validation report.
 8. Record exclusions with reasons; never silently drop participants or trials.
 
@@ -173,12 +175,14 @@ Keep hand selection separate from gesture recognition so that errors can be trac
 
 ### Stage E: gesture decoder
 
-Decode only movement primitives supported by the relevant training data:
-- OPEN_HAND
-- CLOSE_HAND
-- WRIST_ROTATION
-- FINGER_TAP
-- FINGER_SELECT, with one of five finger identities where supported
+Decode only hand-level movement primitives supported by the relevant training data:
+- HOLD
+- CLOSE_LEFT_HAND
+- CLOSE_RIGHT_HAND
+- RIGHT_HAND_OPEN_CLOSE (MOVING2024 only)
+- RIGHT_WRIST_ROTATION (MOVING2024 only)
+
+Do not decode independent finger identities or finger-tapping commands in the current milestone.
 
 The gesture decoder should return a semantic action, score, model/version identifier, and supporting window metadata. Do not output motor torque.
 
@@ -203,7 +207,7 @@ Responsibilities:
 - Enforce joint-angle limits.
 - Enforce angular velocity and acceleration limits.
 - Prevent invalid combinations and self-collision.
-- Support deterministic open, close, finger-tap, and wrist poses.
+- Support a predefined open starting pose, whole-hand grasp/close synergies, and the supported right-wrist rotation pose.
 - Hold the last safe pose on SAFE_STOP.
 - Log target pose, actual simulated pose, and gate decision.
 
@@ -223,15 +227,15 @@ Each hand should contain:
 - Little finger.
 - Wrist rotation and flexion/extension.
 
-The digital twin models all five fingers, but the CMU individual-finger dataset labels only thumb, index, middle, and pinky of the dominant right hand. Ring-finger EEG control and detailed left-hand gesture decoding require separate supporting data; an animated ring finger is not evidence of a decoded ring-finger command.
+The visual model may contain five fingers, but the current controller treats them as one coordinated hand-level grasp synergy. It does not expose independent finger commands or claim finger-specific EEG decoding.
 
-Each finger should expose configurable joints and safe ranges. The simulator should support:
-- Open-hand pose.
+The simulator should support:
+- Open-hand starting pose.
 - Closed-hand pose.
-- A controlled grasp pose.
-- One-finger-at-a-time movement.
-- Finger-tap animation.
-- Wrist rotation.
+- A controlled whole-hand grasp pose.
+- Bounded wrist rotation where the dataset supports it.
+
+Finger joints may be articulated internally to render a realistic grasp, but they move together under a predefined pose.
 
 The grasp pose is initially a predefined simulator target, not a claim that EEG decoded an object's weight, shape, or grasp force.
 
@@ -268,7 +272,7 @@ Do not assume the deep model is best. Keep the simplest model that meets the pre
 - Cross-participant: the held-out participant is absent from fitting and model selection.
 - Cross-session: train/calibrate on one session and evaluate on a separate session where the dataset supports this.
 - Personal calibration: measure the benefit of a short, declared calibration phase.
-- Cue-order transfer: especially for finger imagery and MOVING2024, test whether performance survives a change in cue sequence or block order.
+- Protocol/order sensitivity: account for the fixed action sequence in MOVING2024 and test whether the evaluation design can separate class recognition from order effects.
 
 ### Leakage prevention
 
@@ -303,7 +307,7 @@ These are experiment settings, not promised response times. Record actual latenc
 | Calibration | ECE, Brier score, reliability plot |
 | Speed | Median and 95th-percentile inference time and end-to-end latency |
 | Stability | Unwanted action switches, jitter, command reversals, time to stable output |
-| Function | Correct open/close, finger-target success, wrist-target completion, grasp/release success |
+| Function | Correct hand selection, whole-hand pose completion, wrist-target completion where supported |
 | Generalization | Cross-participant and cross-session performance gaps |
 | Usability proxy | Calibration duration, number of calibration trials, rest false activations per minute |
 
@@ -360,27 +364,28 @@ Do not use a visually impressive animation as a substitute for measured decoding
 **Exit:** baseline can still be reproduced and existing tests remain green.
 
 ### Phase 1: dataset audit and loaders
-- Implement independent adapters for PhysioNet, BCI IV-2a, MOVING2024, and finger imagery.
+- Implement and validate the MILimbEEG adapter for rest, left-hand closing, and right-hand closing.
+- Preserve the existing PhysioNet and BCI IV-2a loaders as separate laterality benchmarks.
+- Prepare MOVING2024 as the later right-hand movement source.
 - Produce a validated dataset manifest and event-count report.
-- Keep each dataset's label vocabulary separate.
 
 **Exit:** loader tests verify channels, sampling rates, events, participants, sessions, and expected trial counts.
 
-### Phase 2: hand-selection baseline
-- Evaluate left/right hand imagery using PhysioNet and BCI IV-2a separately.
-- Add rest/abstention handling.
-- Report participant-disjoint results.
+### Phase 2: bilateral hand-intent baseline
+- Evaluate the three MILimbEEG classes: rest, left-hand closing, and right-hand closing.
+- Use participant-disjoint folds and a separate validation participant for threshold selection.
+- Report wrong-hand predictions, false movement during rest, coverage, and per-participant results.
+- Keep PhysioNet and BCI IV-2a as independent laterality comparisons.
 
-**Exit:** a reproducible hand-selection report with confusion matrix, false activations, and per-participant results.
+**Exit:** a reproducible three-class hand-intent report with confusion matrix, false activations, wrong-hand rate, and participant-level results.
 
-### Phase 3: gesture and finger experiments
-- Evaluate open/close, wrist rotation, and finger tapping on MOVING2024 motor-imagery segments.
-- Evaluate 2-, 3-, and 4-class individual-finger decoding on the CMU dataset, using the published class subsets: thumb/pinky; thumb/index/pinky; and thumb/index/middle/pinky.
-- Keep MI and ME data separate, and reproduce the subject-specific fine-tuning setup only as a separate within-participant experiment.
-- Use NEMAR on008446 as a distinct five-finger imagery experiment if ring-finger coverage is needed.
-- Test session transfer, participant transfer, and the effect of calibration.
+### Phase 3: supported hand-movement primitives
+- Evaluate right-hand open/close and wrist rotation on MOVING2024 motor-imagery segments.
+- Keep motor imagery and motor execution separate.
+- Treat finger tapping as out of scope.
+- Check fixed cue-order confounding and verify synchronized glove metadata before any kinematic experiment.
 
-**Exit:** independent reports for each movement family, with no unsupported class or trajectory claims.
+**Exit:** separate reports for bilateral hand closing and the supported right-hand movement primitives. No finger-specific or left-wrist claims.
 
 ### Phase 4: hybrid bilateral hand digital twin
 - Implement both articulated virtual hands.
@@ -400,7 +405,7 @@ Do not use a visually impressive animation as a substitute for measured decoding
 
 ### Phase 6: integrated research demonstration
 - Run held-out EEG recordings through the full pipeline.
-- Demonstrate open/close, wrist, and supported finger actions.
+- Demonstrate bilateral hand-closing intent and the separately validated right-hand open/close and wrist actions.
 - Show uncertain predictions being restricted or safely stopped.
 - Publish the full reproducibility bundle.
 
@@ -417,9 +422,9 @@ Until the relevant experiments are completed, describe NeuroSafe as an **EEG-dri
 
 Do not claim:
 - Clinical readiness or suitability for unsupervised use by amputees.
-- Independent simultaneous control of all five fingers from the current datasets.
+- Independent or simultaneous finger control in the current milestone.
 - Continuous joint-angle control from class-only imagery labels.
-- Validated detailed left-hand gestures based only on right-hand MOVING2024 recordings.
+- Left-hand open/close or wrist-rotation decoding based only on right-hand MOVING2024 recordings.
 - Better accuracy or lower latency without matched test results.
 - Real-time performance from offline cue-aligned replay.
 
