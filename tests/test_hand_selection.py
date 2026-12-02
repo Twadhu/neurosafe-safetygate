@@ -70,8 +70,9 @@ def test_load_hand_epochs_with_mocked_gdf_reader(tmp_path, monkeypatch):
     path.write_bytes(b"mock gdf")
 
     class FakeRaw:
-        info = {"sfreq": 250.0}
-        ch_names = tuple(f"EEG{i:02d}" for i in range(22))
+        def __init__(self):
+            self.info = {"sfreq": 250.0}
+            self.ch_names = tuple(f"EEG{i:02d}" for i in range(22))
 
         def pick(self, picks):
             assert picks == "eeg"
