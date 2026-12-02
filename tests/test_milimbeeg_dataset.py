@@ -45,8 +45,8 @@ def test_loader_extracts_rest_and_bilateral_hand_closing(tmp_path):
 
 
 def test_loader_rejects_invalid_subjects(tmp_path):
-    with pytest.raises(ValueError, match="at least four participants"):
-        milimb.load_milimbeeg_hand_epochs(subjects=[1, 2, 3], data_dir=tmp_path)
+    with pytest.raises(ValueError, match="between 1 and 60"):
+        milimb.load_milimbeeg_hand_epochs(subjects=[0], data_dir=tmp_path)
 
 
 def test_cross_subject_evaluation_writes_hand_reports(tmp_path, monkeypatch):
