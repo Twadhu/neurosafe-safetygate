@@ -66,6 +66,13 @@ An action must include:
 
 Do not accept a movement action if required metadata is missing or stale.
 
+### Dataset-to-action boundary
+
+- BCI Competition IV-2a supports left/right hand selection only in this initial binary experiment; it does not identify individual fingers.
+- The CMU Figshare finger dataset supports right-hand thumb, index, middle, and pinky classes for MI and ME. It does not contain a ring-finger class or left-hand finger recordings.
+- NEMAR on008446 is a separate five-finger imagery protocol and may be used for a distinct ring-finger experiment. Do not merge its labels with the CMU data without a documented harmonization and evaluation protocol.
+- The virtual hand may render five fingers, but each decoded action must be marked as supported, simulated-only, or unavailable for the source dataset used.
+
 ## 4. Hybrid-control responsibilities
 
 ### EEG side
