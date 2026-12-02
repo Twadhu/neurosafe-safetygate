@@ -6,7 +6,7 @@ import csv
 import json
 import re
 from pathlib import Path
-from typing import Iterable
+from collections.abc import Iterable
 
 import numpy as np
 
@@ -73,8 +73,8 @@ def select_hand_events(
             continue
 
         cue_sample = int(row[0])
-        trial_start = cue_sample - int(round(trial_pre_seconds * sampling_rate_hz))
-        trial_end = cue_sample + int(round(trial_post_seconds * sampling_rate_hz))
+        trial_start = cue_sample - round(trial_pre_seconds * sampling_rate_hz)
+        trial_end = cue_sample + round(trial_post_seconds * sampling_rate_hz)
         if len(bad_samples) and np.any((bad_samples >= trial_start) & (bad_samples <= trial_end)):
             rejected += 1
             continue
@@ -151,7 +151,7 @@ def load_bciciv2a_hand_epochs(
 
         raw.filter(l_freq, h_freq, fir_design="firwin", verbose="ERROR")
         events, event_id = mne.events_from_annotations(raw, verbose="ERROR")
-        selected_events, labels, _ = select_hand_events(events, event_id, sampling_rate)
+        selected_events, _labels, _ = select_hand_events(events, event_id, sampling_rate)
         mapping = event_id_by_dataset_code(event_id)
         epochs = mne.Epochs(
             raw,
@@ -282,7 +282,7 @@ def run_bciciv2a_hand_selection(
                     str(value) for value in participant_ids
                     if value not in {held_out, validation_subject}
                 ),
-                "trials": int(len(truth)),
+                "trials": len(truth),
                 "accuracy": float(accuracy_score(truth, predictions)),
                 "balanced_accuracy": float(balanced_accuracy_score(truth, predictions)),
                 "confidence_threshold": float(threshold),
@@ -326,7 +326,7 @@ def run_bciciv2a_hand_selection(
         "dataset": "BCI Competition IV-2a / BNCI 2014-001",
         "task": "left-hand versus right-hand motor imagery",
         "subjects": participant_ids,
-        "trials": int(len(y)),
+        "trials": len(y),
         "evaluation": "leave-one-participant-out; next participant used for validation-only threshold selection",
         "model": "channel-wise log-variance + standardized logistic regression",
         "mean_balanced_accuracy": float(
