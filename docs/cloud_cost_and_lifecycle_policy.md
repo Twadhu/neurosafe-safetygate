@@ -56,7 +56,7 @@ Possible later use:
 - A temporary compute resource for a benchmark that cannot reasonably run on the local computer.
 
 Restrictions:
-- The Free Trial does not allow adding GPUs to Compute Engine VM instances.
+- The first cloud experiments are planned as CPU-only jobs; GPU use is not part of this milestone.
 - No service may be left running continuously.
 - No recurring scheduler or cron job may be created.
 - No cloud resource is created before a cost estimate and explicit approval.
