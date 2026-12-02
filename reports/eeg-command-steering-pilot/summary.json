@@ -1,0 +1,105 @@
+{
+  "dataset": "PhysioNet EEGMMIDB v1.0.0",
+  "task": "steering",
+  "runs": [
+    4,
+    8,
+    12
+  ],
+  "cues": [
+    "REST",
+    "LEFT_FIST",
+    "RIGHT_FIST"
+  ],
+  "replay_labels": [
+    "HOLD",
+    "LEFT",
+    "RIGHT"
+  ],
+  "window_seconds": [
+    1.0,
+    3.5
+  ],
+  "feature_bands_hz": [
+    [
+      8,
+      13
+    ],
+    [
+      13,
+      30
+    ]
+  ],
+  "subjects": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
+  "trials": 900,
+  "cue_counts": {
+    "REST": 450,
+    "LEFT_FIST": 230,
+    "RIGHT_FIST": 220
+  },
+  "validation_rest_limit": 0.1,
+  "argmax_confusion_counts": [
+    [
+      204,
+      132,
+      114
+    ],
+    [
+      98,
+      79,
+      53
+    ],
+    [
+      77,
+      73,
+      70
+    ]
+  ],
+  "library_versions": {
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "mne": "1.13.2"
+  },
+  "participant_mean_by_policy": {
+    "always_hold": {
+      "balanced_accuracy": 0.33333333333333337,
+      "rest_false_motion": 0.0,
+      "motion_correct": 0.0,
+      "motion_wrong_direction": 0.0,
+      "motion_held": 1.0
+    },
+    "forced_binary_motion": {
+      "balanced_accuracy": 0.35809806135893096,
+      "rest_false_motion": 1.0,
+      "motion_correct": 0.5399999999999999,
+      "motion_wrong_direction": 0.45999999999999996,
+      "motion_held": 0.0
+    },
+    "three_class_argmax": {
+      "balanced_accuracy": 0.37108099629838753,
+      "rest_false_motion": 0.5466666666666666,
+      "motion_correct": 0.33111111111111113,
+      "motion_wrong_direction": 0.27999999999999997,
+      "motion_held": 0.3888888888888889
+    },
+    "three_class_abstention": {
+      "balanced_accuracy": 0.36855229311751053,
+      "rest_false_motion": 0.13999999999999999,
+      "motion_correct": 0.12222222222222223,
+      "motion_wrong_direction": 0.09555555555555556,
+      "motion_held": 0.7822222222222223
+    }
+  }
+}

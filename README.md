@@ -100,6 +100,19 @@ participants. This is an important negative result and a direct target for the n
 The comparison baseline produced 52.55% mean balanced accuracy for log-variance logistic
 regression and 51.88% for CSP plus shrinkage LDA on identical participant folds.
 
+## Offline command expansion: rest, steering, and longitudinal replay labels
+
+The [new EEG command benchmark](docs/eeg_command_benchmark.md) adds an explicit no-motion
+class and measures what happens when the decoder is allowed to abstain. In 900 annotated
+windows from 10 PhysioNet participants, the abstention policy reduced false movement
+outputs during rest from 54.7% to 14.0%, while also reducing correct movement outputs from
+33.1% to 12.2%. These are offline outputs, not physical movements or collision rates.
+
+A separate longitudinal mode maps both-fists and both-feet imagery to `FORWARD` and
+`REVERSE` replay labels, respectively. Its software path is tested, but its performance
+has not been measured on real recordings in this report. Neither experimental mode is
+connected to the ROS 2 actuator or changes the established left/right baseline.
+
 ## ROS 2 and Gazebo
 
 The ROS package in `ros2_ws/src/neurosafe_ros` replays real held-out predictions, re-evaluates
