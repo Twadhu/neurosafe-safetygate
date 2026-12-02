@@ -180,6 +180,18 @@ neurosafe evaluate-hand-selection --data-dir data/raw/bci_iv_2a --subjects 1-9
 
 The command writes participant results, trial predictions, and a summary to `artifacts/bci_iv_2a_hand_selection/`.
 
+### Bilateral whole-hand kinematic core
+
+The repository now includes a deterministic, software-only bilateral hand kinematic core. It moves both virtual hands through a coupled whole-hand grasp synergy, maps approved SafetyGate outputs to left/right hand closing, limits motion speed, and holds the last safe pose on SAFE_STOP. Opening is a manual simulator reset, never an EEG rest command.
+
+Run the deterministic hand demonstration:
+
+```bash
+neurosafe hand-demo
+```
+
+The motion log is written to `artifacts/hand_demo.csv`. This is the tested kinematic core, not yet a rendered 3D hand model or physical prosthesis controller.
+
 PhysioNet remains the existing left/right imagery baseline. MOVING2024 is reserved for a separate later experiment on right-hand open/close and wrist rotation. Finger tapping and independent finger control are not part of the current milestone.
 
 See:
