@@ -183,6 +183,7 @@ The command writes participant results, trial predictions, and a summary to `art
 PhysioNet remains the existing left/right imagery baseline. MOVING2024 is reserved for a separate later experiment on right-hand open/close and wrist rotation. Finger tapping and independent finger control are not part of the current milestone.
 
 See:
+- [MILimbEEG setup guide](docs/milimbeeg_dataset_guide.md)
 - [Hands-first research plan](docs/prosthetic_bci_research_plan.md)
 - [Hybrid architecture](docs/hands_first_hybrid_architecture.md)
 - [Dataset verification addendum](docs/dataset_verification_addendum.md)
