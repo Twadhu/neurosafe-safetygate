@@ -1,3 +1,5 @@
+import os
+
 import numpy as np
 import pytest
 
@@ -22,10 +24,15 @@ def test_loader_extracts_rest_and_bilateral_hand_closing(tmp_path):
         )
     )
 
+    previous_mne_data = os.environ.get("MNE_DATA")
+    previous_provider = os.environ.get("MOABB_DOWNLOAD_PROVIDER")
+
     class FakeDataset:
         def get_data(self, subjects, cache_config):
             assert subjects == [1]
-            assert cache_config["path"] == str(tmp_path)
+            assert cache_config["path"] == str(tmp_path.resolve())
+            assert os.environ["MNE_DATA"] == str(tmp_path.resolve())
+            assert os.environ["MOABB_DOWNLOAD_PROVIDER"] == "nemar"
             return {1: {"0": {"0": raw}}}
 
     x, y, groups, origins = milimb.load_milimbeeg_hand_epochs(
@@ -42,6 +49,8 @@ def test_loader_extracts_rest_and_bilateral_hand_closing(tmp_path):
         "CLOSE_RIGHT_HAND",
         "REST",
     ]
+    assert os.environ.get("MNE_DATA") == previous_mne_data
+    assert os.environ.get("MOABB_DOWNLOAD_PROVIDER") == previous_provider
 
 
 def test_loader_rejects_invalid_subjects(tmp_path):
