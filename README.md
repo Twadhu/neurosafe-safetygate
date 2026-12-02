@@ -136,40 +136,57 @@ artifacts/              Generated models, CSV logs, and figures
 
 The approved research plan is hands-first: left and right virtual prosthetic hands, hybrid EEG intent decoding plus a constrained local joint controller, and a measured balance of recognition quality, end-to-end latency, and command stability. This is a planned research direction, not an implemented feature. See the [hands-first research plan](docs/prosthetic_bci_research_plan.md), [hybrid architecture](docs/hands_first_hybrid_architecture.md), and [dataset verification addendum](docs/dataset_verification_addendum.md). Existing robot and ROS 2 demonstrations remain preserved as earlier validation work.
 
-## Hands-first EEG research: hand selection and individual fingers
+## Hands-first EEG research: bilateral hand intent
 
-The next research stage adds a participant-disjoint left/right hand-selection benchmark using BCI Competition IV-2a, plus a separate MATLAB loader for the CMU individual-finger EEG-BCI dataset.
+The current research milestone is **hand-level control only**. It focuses on rest, left-hand closing, and right-hand closing. Independent finger decoding and the 502.77 GB CMU dataset are deferred.
 
-Install the EEG dependencies:
+### MILimbEEG: primary bilateral hand dataset
+
+MILimbEEG provides 60 participants, 16 EEG channels, and motor-imagery labels for rest, left-hand closing, and right-hand closing. NeuroSafe uses the MOABB adapter and requests selected participant IDs rather than starting with the complete dataset.
+
+The dataset is stored in a local cache under `.cache/milimbeeg/`. It is not committed to GitHub or copied to Google Cloud Storage.
+
+For Python 3.11 or later, install the optional dataset integration:
 
 ```bash
-pip install -e ".[eeg]"
+pip install -e ".[eeg,datasets]"
 ```
 
-### Step 2: left/right hand selection
+Run a small five-participant evaluation first:
 
-Download the official BCI IV-2a GDF archive and place the labelled training files `A01T.gdf` through `A09T.gdf` in `data/raw/bci_iv_2a/`. The loader uses event 769 for left hand and 770 for right hand.
+```bash
+neurosafe evaluate-milimbeeg --subjects 1-5
+```
+
+The command evaluates rest, left-hand closing, and right-hand closing with participant-disjoint folds. It uses a separate participant for confidence-threshold selection and writes:
+
+```text
+artifacts/milimbeeg_hand_control/
+    participant_results.csv
+    predictions.csv
+    milimbeeg_hand_intent.joblib
+    summary.json
+```
+
+The first experiment uses motor-imagery data only. It reports accuracy, balanced accuracy, macro-F1, movement coverage, false movement during rest, and wrong-hand rate. It does not claim clinical validation; the dataset lists only two amputee participants.
+
+### Existing hand-laterality benchmark
+
+BCI Competition IV-2a remains a separate benchmark. Place labelled training files `A01T.gdf` through `A09T.gdf` in `data/raw/bci_iv_2a/`:
 
 ```bash
 neurosafe evaluate-hand-selection --data-dir data/raw/bci_iv_2a --subjects 1-9
 ```
 
-The command writes participant results, trial predictions, and a summary to `artifacts/bci_iv_2a_hand_selection/`. It uses leave-one-participant-out testing and a separate validation participant for confidence-threshold selection.
+The command writes participant results, trial predictions, and a summary to `artifacts/bci_iv_2a_hand_selection/`.
 
-### Individual-finger dataset
+PhysioNet remains the existing left/right imagery baseline. MOVING2024 is reserved for a separate later experiment on right-hand open/close and wrist rotation. Finger tapping and independent finger control are not part of the current milestone.
 
-The [CMU individual-finger dataset guide](docs/finger_bci_dataset_guide.md) explains how to download and inspect the 502.77 GB Figshare dataset.
-
-```bash
-neurosafe inspect-finger-bci --data-dir data/raw/finger_bci --task MI --subjects 1-21 --session offline --classes 4
-```
-
-The dataset contains right-hand thumb, index, middle, and pinky tasks, with MI and ME recordings. It does not contain a ring-finger class or validate left-hand finger decoding. The dataset is licensed CC BY-NC 4.0, so it is not bundled in this repository and must not be used commercially without the required permission. The loader and event inspection are implemented; full model training and paper-pipeline reproduction remain future work.
-
-See also:
+See:
 - [Hands-first research plan](docs/prosthetic_bci_research_plan.md)
 - [Hybrid architecture](docs/hands_first_hybrid_architecture.md)
 - [Dataset verification addendum](docs/dataset_verification_addendum.md)
+- [Cloud cost and lifecycle policy](docs/cloud_cost_and_lifecycle_policy.md)
 
 ## Research integrity
 
