@@ -232,6 +232,8 @@ def run_milimbeeg_hand_evaluation(
         raise RuntimeError("EEG dependencies are required. Install with: pip install -e '.[eeg]'") from exc
 
     from .eeg_pipeline import LogVarianceTransformer, participant_splits
+    from .models import Command, Prediction, RobotContext
+    from .safety_gate import SafetyGate, SafetyGateConfig
     from .selective import select_confidence_threshold
 
     subject_ids = _validated_subjects(subjects, minimum=4)
@@ -286,7 +288,42 @@ def run_milimbeeg_hand_evaluation(
         predictions = probabilities.argmax(axis=1).astype(int)
         confidence = probabilities.max(axis=1)
         truth = y[test_indices]
-        accepted = (predictions != 0) & (confidence >= threshold)
+        restrict_threshold = max(0.5, threshold - 0.15)
+        gate = SafetyGate(
+            SafetyGateConfig(
+                execute_threshold=threshold,
+                restrict_threshold=restrict_threshold,
+                maximum_entropy=0.95,
+            )
+        )
+        command_by_class = {
+            0: Command.STOP,
+            1: Command.LEFT,
+            2: Command.RIGHT,
+        }
+        safety_results = []
+        for probability_row, predicted_class in zip(
+            probabilities, predictions, strict=True
+        ):
+            command = command_by_class[int(predicted_class)]
+            prediction = Prediction(
+                command=command,
+                probabilities={
+                    Command.STOP: float(probability_row[0]),
+                    Command.LEFT: float(probability_row[1]),
+                    Command.RIGHT: float(probability_row[2]),
+                },
+            )
+            safety_results.append(
+                gate.evaluate(
+                    prediction,
+                    RobotContext(now=prediction.created_at),
+                )
+            )
+        accepted = np.asarray(
+            [result.output_command != Command.STOP for result in safety_results],
+            dtype=bool,
+        )
         true_movement = truth != 0
         accepted_true_movement = accepted & true_movement
         wrong_hand = accepted_true_movement & (predictions != truth)
@@ -321,6 +358,7 @@ def run_milimbeeg_hand_evaluation(
                     confusion_matrix(truth, predictions, labels=[0, 1, 2]).tolist()
                 ),
                 "confidence_threshold": float(threshold),
+                "restrict_threshold": float(restrict_threshold),
                 "movement_coverage": (
                     accepted_movement_count / movement_count if movement_count else 0.0
                 ),
@@ -348,16 +386,25 @@ def run_milimbeeg_hand_evaluation(
         test_origins = [origin for origin in origins if origin["subject"] == held_out]
         if len(test_origins) != len(truth):
             raise ValueError(f"Trial provenance mismatch for held-out subject {held_out}")
-        for origin, actual, predicted, score, execute in zip(
-            test_origins, truth, predictions, confidence, accepted, strict=True
+        for origin, actual, predicted, score, safety in zip(
+            test_origins, truth, predictions, confidence, safety_results, strict=True
         ):
+            if safety.output_command == Command.LEFT:
+                approved_action = "CLOSE_LEFT_HAND"
+            elif safety.output_command == Command.RIGHT:
+                approved_action = "CLOSE_RIGHT_HAND"
+            else:
+                approved_action = "HOLD"
             prediction_rows.append(
                 {
                     **origin,
                     "predicted_intent": HAND_CLASS_NAMES[int(predicted)],
                     "confidence": float(score),
                     "confidence_threshold": float(threshold),
-                    "decision": HAND_CLASS_NAMES[int(predicted)] if execute else "HOLD",
+                    "safety_decision": safety.decision.value,
+                    "approved_action": approved_action,
+                    "speed_scale": safety.speed_scale,
+                    "safety_reasons": ";".join(safety.reasons),
                     "correct": bool(actual == predicted),
                 }
             )
@@ -380,6 +427,11 @@ def run_milimbeeg_hand_evaluation(
             "epoch_seconds": [0.0, 3.992],
             "model": "8-30 Hz channel-wise log-variance + StandardScaler + logistic regression",
             "evaluation": "Leave-one-participant-out; separate participant for validation threshold selection",
+            "safety_gate": {
+                "execute_threshold": "selected per fold from validation participant",
+                "restrict_threshold_offset": 0.15,
+                "maximum_entropy": 0.95,
+            },
         },
         model_path,
     )
@@ -394,6 +446,11 @@ def run_milimbeeg_hand_evaluation(
         "classes": HAND_CLASS_NAMES,
         "evaluation": "Leave-one-participant-out with a separate validation participant for threshold selection",
         "model": "8-30 Hz log-variance + StandardScaler + logistic regression",
+        "safety_gate": {
+            "execute_threshold": "selected per fold from validation participant",
+            "restrict_threshold_offset": 0.15,
+            "maximum_entropy": 0.95,
+        },
         "mean_balanced_accuracy": float(np.mean(balanced_scores)),
         "mean_macro_f1": float(np.mean([row["macro_f1"] for row in participant_rows])),
         "mean_accuracy": float(np.mean([row["accuracy"] for row in participant_rows])),
