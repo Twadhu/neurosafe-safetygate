@@ -1,217 +1,411 @@
-# NeuroSafe Prosthetics: Research Expansion Plan
+# NeuroSafe: Hands-First Hybrid EEG Prosthesis Research Plan
 
-## 1. Research direction
+## 1. Approved project decisions
 
-NeuroSafe is being extended from a left/right mobile-robot steering demo into a research platform for EEG-driven **virtual upper- and lower-limb prostheses**.
+This plan supersedes the earlier four-limb direction. The approved scope is:
 
-The proposed research question is:
+- **Initial effector scope:** left and right prosthetic hands only.
+- **Control method:** hybrid EEG intent decoding plus a local joint-motion controller.
+- **Optimization priority:** balance classification quality, end-to-end latency, and movement stability.
+- **Future extension:** lower-limb prostheses remain a later phase. Do not implement or benchmark leg control as part of the initial hands-first milestone.
 
-> Can a hierarchical, participant-adaptive, low-latency EEG decoder identify intended limb and movement primitives, then drive a four-limb prosthesis simulation while a confidence-aware safety controller suppresses uncertain or unstable commands?
+The current robot, ROS 2, Gazebo, and steering experiments remain historical software-validation references. Preserve their code and tests while making the bilateral hand simulator the planned primary demonstrator. Do not claim that the hand simulator or new hand decoder is implemented until it exists and passes tests.
 
-The target demonstrator is a virtual bilateral upper-limb and lower-limb prosthesis:
-- Left and right hands with articulated fingers and wrists.
-- Left and right legs with knee and ankle joints.
-- A visible EEG-to-intent-to-motion pipeline.
-- A confidence-aware controller that can hold, slow, or reject uncertain commands.
+## 2. Research question and hypothesis
 
-This is a research simulator, not a medical device. No physical prosthesis or human-worn actuator is to be controlled by this project.
+**Research question**
 
-## 2. Scientific boundary: do not claim more than the datasets measure
+> Can a hierarchical EEG decoder identify intended hand selection and hand-movement primitives, then translate those intentions into smooth, constrained movements of a bilateral virtual prosthesis, while maintaining a measurable balance between accuracy, end-to-end response time, and command stability?
 
-The current PhysioNet EEGMMIDB experiment is useful as a reproducible baseline, but it does not contain all movements required by the proposed simulator.
+**Working hypothesis**
 
-| Source | What it supports | What it does not establish |
+A hierarchical decoder with a separate signal-quality gate, hand/effector selection, and gesture classification, followed by a deterministic joint controller and confidence-aware SafetyGate, may provide a more reliable and interpretable virtual-hand control pipeline than a single flat classifier directly mapped to actuator commands.
+
+This is a hypothesis to test, not a result already established.
+
+## 3. Scope and movement vocabulary
+
+### 3.1 Initial control vocabulary
+
+Build the first demonstrator around the following staged movement set:
+
+| Stage | Intent or movement | Initial representation |
 |---|---|---|
-| PhysioNet EEGMMIDB | Rest, left/right fist imagery, both-fists imagery, both-feet imagery; 64 EEG channels at 160 Hz | Individual finger classes, separate left/right foot commands, knee/ankle joint trajectories |
-| BCI Competition IV-2a / BNCI 2014-001 | Four-class imagery: left hand, right hand, feet, tongue; 22 EEG channels at 250 Hz, 9 participants | Individual fingers or independent left/right leg movement |
-| MOVING2024 | Rest and right-hand open/close, wrist rotation, finger tapping; 32-channel dry EEG with synchronized virtual-glove kinematics, 11 participants | A complete five-finger independent-control dataset or lower-limb control |
-| Finger motor-imagery datasets | Individual-finger imagery labels; one dataset has 20 participants and 65 channels at 512 Hz | Continuous independent finger-joint trajectories unless the associated kinematic labels explicitly support them |
-| MILimbEEG | Left/right hand closing and left/right foot dorsal/plantar flexion; 60 volunteers, over 8,680 four-second recordings, 16-channel dry EEG at 125 Hz; includes some clinical participants, including amputees | Evidence that performance generalizes to every amputee or to every prosthetic joint |
-| Ankle dorsiflexion/plantarflexion dataset | Ankle imagery versus rest, 28 EEG channels and 4 EOG channels at 250 Hz, six participants, static and moving exoskeleton conditions | Knee, hip, toe, or full walking control |
+| 1 | No movement / rest | HOLD |
+| 1 | Select left hand | Effector selection |
+| 1 | Select right hand | Effector selection |
+| 2 | Open hand | Discrete movement primitive |
+| 2 | Close hand / grasp pose | Discrete movement primitive |
+| 2 | Wrist rotation | Discrete movement primitive |
+| 3 | Finger tapping | Discrete movement primitive |
+| 3 | Thumb, index, middle, ring, little finger | One-at-a-time finger selection / imagery class |
+| 4 | Smooth finger and wrist trajectories | Continuous targets only where synchronized kinematic labels support them |
 
-The original PhysioNet labels must continue to be interpreted by run. T1/T2 refer to left/right fists in unilateral runs, but both fists/both feet in bilateral runs. These protocols must not be pooled as if they were the same movement classes.
+Do not imply that all these movements are decoded from one dataset. The vocabulary is the target interface; each model capability must be linked to a dataset and separately evaluated.
 
-### Dataset references
+### 3.2 Bilateral simulation versus bilateral evidence
 
-- PhysioNet EEGMMIDB: https://physionet.org/content/eegmmidb/1.0.0/
-- BCI Competition IV-2a / NEMAR: https://nemar.org/dataset/nm000139
-- MOVING2024: https://nemar.org/dataset/nm000293
-- Random and Sequential Order Finger Motor Imagery: https://nemar.org/dataset/on008446
-- MILimbEEG: https://nemar.org/dataset/nm000328
-- Ankle dorsiflexion/plantarflexion: https://doi.org/10.5281/zenodo.14672334
-- EEG-BCI dataset for real-time robotic hand control at individual finger level: https://doi.org/10.1184/R1/29104040
+The virtual model should contain left and right prosthetic hands from the start. However, the available detailed MOVING2024 task is right-hand only. Use datasets with left/right hand imagery to evaluate laterality, and use MOVING2024 for the specific right-hand gesture and glove-kinematic experiments it supports.
 
-Before training, inspect each dataset's version, license, participant metadata, event definitions, session structure, and actual availability. In particular, verify the number and characteristics of amputee participants in MILimbEEG before making any amputee-specific claim.
+A mirrored left-hand animation may be used as a clearly labelled visualization placeholder, but it must not be presented as a validated left-hand gesture decoder. A claim of bilateral detailed gesture control requires left-hand training/evaluation evidence or a new left-hand recording protocol.
 
-## 3. Hierarchical movement decoder
+### 3.3 Finger-control boundary
 
-Do not train one flat classifier with dozens of labels as the first solution. Use a hierarchy so each decision has a defined purpose and can be measured independently.
+The five-finger imagery dataset supplies separate finger cue classes. It supports experiments that identify which finger was cued or imagined. It does not, by itself, provide continuous joint angles or prove simultaneous independent movement of all five fingers.
 
-### Stage A: signal-quality and intent gate
+Start with one finger at a time. Map a recognized finger class to a predefined, bounded virtual finger movement. Treat simultaneous multi-finger control as a later multi-label task requiring appropriate recordings and evaluation.
 
-1. Check that the EEG window is present, finite, and sufficiently clean.
-2. Detect rest/no-command versus attempted movement.
-3. If signal quality is poor, confidence is low, or the decision is unstable, output **HOLD**.
-4. Do not interpret a rest interval in a public cued dataset as proof that the participant consciously intended to stop.
+## 4. Dataset strategy and scientific boundaries
 
-### Stage B: effector selection
+Use dataset-specific experiments and adapters. Do not concatenate unrelated protocols into one label space.
 
-For supported datasets, identify the intended effector:
-- Left hand
-- Right hand
-- Left foot / ankle
-- Right foot / ankle
-- No movement
+| Dataset | Priority | Valid initial use | Important limitation |
+|---|---|---|---|
+| PhysioNet EEGMMIDB | Core baseline | Rest and imagined left/right unilateral fist movement in the appropriate runs | Run-dependent T1/T2 meanings; no individual finger or continuous hand-joint labels |
+| BCI Competition IV-2a / BNCI 2014-001 | Core laterality benchmark | Left hand, right hand, feet, tongue imagery; use hand classes for hand selection | Does not provide individual finger control |
+| MOVING2024 | Primary detailed-hand dataset | Right-hand open/close, wrist rotation, finger tapping, with synchronized Virtual Glove kinematics | 11 healthy participants, one session, fixed action order; right hand only |
+| Finger Motor Imagery / NEMAR on008446 | Finger-specific experiment | Five cue classes: thumb, index, middle, ring, little finger | Finger imagery classification is not continuous joint control or simultaneous independent actuation |
+| MILimbEEG | Optional external robustness study | Left/right hand closing and a small exploratory clinical subgroup analysis | Only two amputee participants are listed; not enough for a general amputee-performance claim |
 
-Where the dataset only supports both feet or both hands, preserve those labels as separate protocol-specific classes. Do not manufacture left/right labels from bilateral recordings.
+### 4.1 Dataset-specific rules
 
-### Stage C: movement primitive
+**PhysioNet EEGMMIDB**
+- Use the appropriate imagined unilateral fist runs for left/right hand decoding.
+- Keep run context in every label and trial record.
+- Do not merge bilateral both-fists or both-feet runs into the same unilateral left/right label mapping.
+- Retain the existing 10-participant pilot as a reproducible baseline, not as proof of broad generalization.
+- Expand subject coverage only after the loader, event mapping, and fold logic are verified.
 
-**Hands**
-- Open hand
-- Close hand / grasp
-- Finger tapping
-- Wrist rotation
+**BCI Competition IV-2a**
+- Use left-hand and right-hand imagery as a separate laterality benchmark.
+- Keep feet and tongue classes in the four-class experiment when reproducing the full benchmark.
+- Report the hand-only subset separately if the task is reduced to left versus right hand.
 
-**Feet and legs**
-- Left/right ankle dorsiflexion
-- Left/right plantarflexion
-- Later: knee flexion/extension only after obtaining suitable labelled data
+**MOVING2024**
+- Treat motor-imagery and motor-execution segments as distinct conditions.
+- Use motor-imagery epochs for EEG intent-decoding experiments.
+- Use synchronized Virtual Glove kinematics as continuous movement targets only after verifying timestamps, coordinate definitions, missing samples, and alignment with EEG.
+- Report motor-execution results separately; do not mix them into the imagery test set.
+- Account for the fixed movement order and class imbalance. Random trial-level splitting alone does not remove order confounding.
+- Do not claim left-hand coverage from this right-hand dataset.
 
-**Individual fingers**
-- Thumb, index, middle, ring, little finger as separate imagery classes where supported.
-- Start with one intended finger at a time.
-- Independent simultaneous multi-finger control is a separate multi-label problem and requires suitable data. A five-class finger classifier is not proof of independent five-finger actuation.
+**Finger Motor Imagery**
+- Validate event markers for all five finger classes before training.
+- Compare random and sequential cue-order blocks.
+- Test whether performance transfers between cue-order conditions and participants.
+- Treat one-finger-at-a-time classification as the initial task.
+- Do not infer continuous finger angles from cue labels.
 
-### Stage D: movement amount and trajectory
+**MILimbEEG**
+- Keep as optional evidence for robustness and future clinical relevance.
+- Report the amputee subgroup separately and explicitly as exploratory because the listed subgroup is only two participants.
+- Do not claim representative clinical validation.
 
-Initially decode discrete movement primitives. Use the simulator's local joint controller to produce smooth, constrained motion.
+### 4.2 Data acceptance checklist
 
-Only attempt continuous angle, force, or trajectory prediction when a dataset supplies synchronized continuous kinematic targets, such as virtual-glove measurements. Do not infer continuous joint angles from class labels alone.
+Before any dataset enters model training:
+1. Pin the exact dataset version and record its DOI, license, and citation.
+2. Inspect BIDS metadata, participant/session files, event markers, and channel types.
+3. Verify sampling frequency, channel order, units, reference, and missing-channel handling.
+4. Count trials by participant, session, condition, and class.
+5. Verify that cue timing and EEG windows do not overlap adjacent trials or cross annotation boundaries.
+6. For glove data, verify synchronization and kinematic units before using regression targets.
+7. Save a machine-readable dataset manifest and loader validation report.
+8. Record exclusions with reasons; never silently drop participants or trials.
 
-## 4. Accuracy and generalization strategy
+## 5. Hybrid system architecture
 
-Compare models on exactly the same participant and session splits:
+The system must separate neural decoding from joint actuation.
 
-1. **Reference baseline:** current log-variance plus logistic regression.
-2. **FBCSP + shrinkage LDA:** frequency-band spatial filtering baseline.
-3. **Riemannian geometry:** covariance/tangent-space features with a lightweight classifier.
-4. **Compact deep model:** EEGNet or a similarly small temporal-spatial network.
+### Stage A: EEG ingestion and quality control
 
-The goal is not to assume that the most complex model wins. Select the model using validation participants/sessions only, then evaluate once on untouched test participants/sessions.
+- Accept recorded EEG first; add a live acquisition adapter later.
+- Validate sample continuity, channel count, sampling rate, finite values, and signal quality.
+- Detect missing, stale, saturated, or severely noisy windows.
+- Return a structured quality state with reason codes.
+- If quality is insufficient, send no movement command.
 
-Evaluate three distinct settings:
-- Within-participant, cross-session: calibration data and test data come from different sessions.
-- Cross-participant: the test participant is completely unseen during training and model selection.
-- Personal calibration: measure whether a short, explicitly reported calibration phase improves that participant's results.
+### Stage B: causal preprocessing
 
-Prevent leakage:
-- Never split overlapping windows from the same trial across training and test.
-- Fit normalization, spatial filters, feature selection, calibration, and thresholds inside training/validation folds only.
-- Keep a participant-level and session-level audit trail.
-- Report per-participant results, not only one pooled mean.
+The existing offline benchmark uses retrospective filtering. Do not reuse zero-phase filtering unchanged in a live stream.
 
-## 5. Real-time and low-latency strategy
+The streaming path must use:
+- Causal/stateful filters.
+- Preserved filter state across chunks.
+- A ring buffer for incoming samples.
+- Explicit channel selection and reference handling.
+- Reproducible normalization fitted only on training data or approved calibration data.
+- Logged preprocessing configuration and software version.
 
-The current offline pipeline uses zero-phase filtering for retrospective analysis. That processing must not be reused unchanged in a live stream because it relies on samples on both sides of a window.
+Offline and streaming pipelines must be tested separately. Their results must not be reported as interchangeable.
 
-A future streaming decoder must use:
-- Stateful causal filters with preserved filter state.
-- A ring buffer for incoming EEG samples.
-- Overlapping windows, with a benchmark of multiple window lengths (for example 0.5, 1.0, and 1.5 seconds).
-- A fixed update interval (for example 100-250 ms) measured on the target computer.
-- Lightweight feature extraction and model inference.
-- Temporal stabilization using hysteresis or a short voting rule, with its added delay measured rather than hidden.
+### Stage C: intent and rest gate
 
-Report:
-- Window duration.
-- Update interval.
-- Processing time per update.
-- End-to-end decision latency, median and 95th percentile.
-- Time from cue/onset to stable command.
-- False activations per minute during rest.
-- Command switching/jitter rate.
+First determine whether a movement command is present.
 
-A faster output is not automatically a better BCI. Report the accuracy-latency trade-off at each window length.
+Possible outputs:
+- REST / HOLD
+- MOVEMENT_CANDIDATE
+- SIGNAL_INVALID
 
-## 6. Four-limb prosthesis digital twin
+A public dataset's rest interval is a labelled rest condition, not proof that a participant consciously intended to stop. Use precise language in analysis and reports.
 
-Replace the differential-drive robot as the primary demonstrator with a virtual articulated prosthesis.
+### Stage D: hand selection
 
-### Upper limbs
-- Two prosthetic hands.
-- Five articulated fingers per hand.
-- Thumb opposition and grasp pose.
+For datasets that support it, decode:
+- LEFT_HAND
+- RIGHT_HAND
+- UNCERTAIN
+
+Keep hand selection separate from gesture recognition so that errors can be traced to the correct stage.
+
+### Stage E: gesture decoder
+
+Decode only movement primitives supported by the relevant training data:
+- OPEN_HAND
+- CLOSE_HAND
+- WRIST_ROTATION
+- FINGER_TAP
+- FINGER_SELECT, with one of five finger identities where supported
+
+The gesture decoder should return a semantic action, score, model/version identifier, and supporting window metadata. Do not output motor torque.
+
+### Stage F: confidence-aware SafetyGate
+
+Place the existing SafetyGate between the decoded action and the virtual joint controller.
+
+Map decisions to the hand simulator as follows:
+- **EXECUTE:** accept a valid action and pass its safe target to the joint controller.
+- **RESTRICT:** constrain movement range, speed, or allowed pose according to the configured policy.
+- **SAFE_STOP:** cancel the pending transition and hold the last safe virtual pose.
+- Emergency stop is a latched state requiring deliberate re-arm. It is not equivalent to an ordinary rest label.
+
+The gate must also reject invalid, stale, low-quality, or unstable predictions. A model score is not a calibrated probability unless calibration is measured on held-out data.
+
+### Stage G: local joint-motion controller
+
+The local controller converts a semantic action into bounded joint targets and smooth trajectories.
+
+Responsibilities:
+- Interpolate between current and target joint positions.
+- Enforce joint-angle limits.
+- Enforce angular velocity and acceleration limits.
+- Prevent invalid combinations and self-collision.
+- Support deterministic open, close, finger-tap, and wrist poses.
+- Hold the last safe pose on SAFE_STOP.
+- Log target pose, actual simulated pose, and gate decision.
+
+For continuous kinematic prediction, use a separate model and experiment trained only on verified synchronized Virtual Glove targets. Do not make continuous regression a prerequisite for the first working hand demonstrator.
+
+## 6. Bilateral virtual-hand digital twin
+
+The primary visualization should be a realistic articulated pair of prosthetic hands, not the differential-drive robot.
+
+### 6.1 Required anatomy and articulation
+
+Each hand should contain:
+- Thumb with opposition-capable articulation.
+- Index finger.
+- Middle finger.
+- Ring finger.
+- Little finger.
 - Wrist rotation and flexion/extension.
-- Optional elbow joint in a later phase.
 
-### Lower limbs
-- Two prosthetic legs.
-- Knee flexion/extension.
-- Ankle dorsiflexion/plantarflexion.
-- Foot pose and stance/swing visualization.
-- Full walking gait only after validated gait-intent data and a separate gait controller are available.
+Each finger should expose configurable joints and safe ranges. The simulator should support:
+- Open-hand pose.
+- Closed-hand pose.
+- A controlled grasp pose.
+- One-finger-at-a-time movement.
+- Finger-tap animation.
+- Wrist rotation.
 
-The EEG decoder should output a semantic intent, not raw motor torque. A local joint controller should turn that intent into smooth, bounded trajectories.
+The grasp pose is initially a predefined simulator target, not a claim that EEG decoded an object's weight, shape, or grasp force.
 
-The simulation should display:
-- Selected limb and movement.
-- Predicted class and score.
+### 6.2 Simulation interaction
+
+Display:
+- Both hands simultaneously.
+- The selected hand.
+- Current recognized intent.
+- Gesture label and score.
+- Signal-quality state.
 - SafetyGate decision and reason.
-- Joint target and current joint position.
-- Command latency and signal-quality state.
-- HOLD state when confidence or signal quality is insufficient.
+- Target and current joint positions.
+- End-to-end latency and command stability.
+- A visible HOLD / SAFE_STOP state.
 
-## 7. Safety controller
+The initial simulator may use a predefined grasp object for functional demonstrations, but object interaction success must be measured separately from EEG classification accuracy.
 
-Keep the SafetyGate as a distinct layer between decoder and virtual joints.
+## 7. Model comparison and participant adaptation
 
-Required rules:
-- HOLD on invalid, stale, missing, or low-quality input.
-- HOLD on unstable command transitions.
-- Limit joint angle, angular velocity, and acceleration.
-- Prevent impossible joint combinations and self-collision in the digital twin.
-- Require a deliberate re-arm after emergency stop.
-- Log the raw prediction, confidence, selected action, gate decision, reason, and simulated joint response.
+Use the same dataset-specific folds and evaluation windows for every model.
 
-Do not treat a confidence score as a calibrated probability unless calibration is tested on held-out data.
+### Candidate models
 
-## 8. Evaluation protocol and competition evidence
+1. **Existing baseline:** log-bandpower plus logistic regression.
+2. **FBCSP + shrinkage LDA:** established spatial-filtering baseline.
+3. **Riemannian approach:** covariance/tangent-space features with a lightweight classifier.
+4. **EEGNet or compact temporal-spatial network:** a small neural model suited to EEG.
 
-Report the following for every task and dataset:
+Do not assume the deep model is best. Keep the simplest model that meets the predeclared performance and latency requirements.
 
-| Dimension | Required measures |
+### Evaluation settings
+
+- Cross-participant: the held-out participant is absent from fitting and model selection.
+- Cross-session: train/calibrate on one session and evaluate on a separate session where the dataset supports this.
+- Personal calibration: measure the benefit of a short, declared calibration phase.
+- Cue-order transfer: especially for finger imagery and MOVING2024, test whether performance survives a change in cue sequence or block order.
+
+### Leakage prevention
+
+- Split by participant/session before extracting overlapping windows.
+- Keep all windows from one trial in one split.
+- Fit scaling, feature selection, spatial filters, calibration, and thresholds only within training/validation folds.
+- Never use the final test set to choose a model, threshold, or preprocessing parameter.
+- Report per-participant results and participant-level variability.
+- Preserve reproducible fold assignments and random seeds.
+
+## 8. Balance accuracy, speed, and stability
+
+The project's priority is a measured balance, not maximum accuracy in isolation or the fastest possible prediction.
+
+### 8.1 Window and update benchmark
+
+Evaluate multiple candidate EEG window lengths, for example:
+- 0.5 seconds
+- 1.0 second
+- 1.5 seconds
+
+Evaluate overlapping update intervals, for example 100 ms and 200 ms, if supported by the acquisition and compute setup.
+
+These are experiment settings, not promised response times. Record actual latency on the target computer.
+
+### 8.2 Required measures
+
+| Dimension | Measures |
 |---|---|
-| Classification | Balanced accuracy, macro-F1, per-class precision/recall, confusion matrix |
-| Selective control | Coverage, false movement during rest, wrong-effector rate, false rejection |
+| Recognition | Balanced accuracy, macro-F1, per-class precision/recall, confusion matrix |
+| Selective control | Coverage, false movement during rest, wrong-hand selection, wrong-gesture rate, false rejection |
 | Calibration | ECE, Brier score, reliability plot |
-| Speed | Median and 95th-percentile inference and end-to-end latency |
-| Stability | Unwanted command switches, command jitter, time to stable output |
-| Functional simulation | Successful grasp/release, correct limb selection, ankle target completion, task completion time |
-| Generalization | Per-participant and per-session results, cross-session and cross-participant gaps |
-| Practicality | Calibration time, number of calibration trials, data requirements |
+| Speed | Median and 95th-percentile inference time and end-to-end latency |
+| Stability | Unwanted action switches, jitter, command reversals, time to stable output |
+| Function | Correct open/close, finger-target success, wrist-target completion, grasp/release success |
+| Generalization | Cross-participant and cross-session performance gaps |
+| Usability proxy | Calibration duration, number of calibration trials, rest false activations per minute |
 
-Use matched baselines and identical held-out folds. Preselect the validation operating target and report the untouched test result even when the target is missed. Report confidence intervals or participant-level distributions where appropriate.
+### 8.3 Model-selection rule
 
-## 9. Phased implementation
+- Establish a latency budget on the actual development computer before the final benchmark.
+- Choose confidence thresholds using validation data only.
+- Compare models on an accuracy-latency-stability Pareto frontier.
+- Select an operating point that meets the predeclared safety and latency constraints while retaining the strongest validated recognition performance.
+- Report all test-set outcomes, including missed targets and trade-offs.
+- Do not invent one weighted score after seeing the test results.
 
-1. **Research specification:** freeze the current EEG baseline and document the new target, labels, and dataset limits.
-2. **Dataset adapters:** add separate loaders and metadata checks for the selected hand, finger, and leg datasets.
-3. **Model benchmark:** compare the baseline, FBCSP, Riemannian, and compact deep model under leakage-free splits.
-4. **Streaming replay:** feed recorded EEG through causal filters and the real-time inference loop; measure latency.
-5. **Prosthesis digital twin:** implement articulated hands and legs, semantic actions, joint constraints, and an audit panel.
-6. **Integrated evaluation:** replay held-out EEG through the decoder, SafetyGate, and simulation; publish reproducible results.
-7. **Clinical relevance review:** only after the offline and simulation evidence is stable, assess whether an ethically approved study with people with limb loss is feasible.
+## 9. Real-time replay and later live acquisition
 
-## 10. Claims policy
+The first real-time milestone is recorded-EEG streaming replay, not live human control.
 
-Until the relevant experiments are completed, describe the system as an **EEG-driven virtual prosthesis research prototype**.
+1. Read a held-out recording in chronological chunks.
+2. Feed samples into the causal preprocessing pipeline.
+3. Update the ring buffer and inference window.
+4. Run intent, hand-selection, and gesture stages.
+5. Apply temporal stabilization and SafetyGate.
+6. Send the approved semantic action to the virtual hand controller.
+7. Record timestamps at input, inference, gate, and rendered-action boundaries.
+
+Measure end-to-end latency, not only classifier execution time.
+
+Live EEG acquisition is a later integration milestone. It requires a compatible device, documented channel montage, permissions, hardware timestamp handling, and separate signal-quality validation. No physical prosthesis is controlled by this plan.
+
+## 10. Research evaluation and evidence for competition
+
+The competition demonstration should show the complete path from recorded EEG to the virtual hands, with a transparent audit trail.
+
+Required evidence:
+- Reproducible baseline and model-comparison results.
+- Participant-disjoint test results.
+- Cross-session results where available.
+- Confusion matrices for hand selection and gestures.
+- Accuracy-latency plots for tested window settings.
+- False activation and command-stability measurements.
+- Examples of correct actions, wrong predictions, and safe rejections.
+- Virtual-hand task success results reported separately from classifier metrics.
+- Dataset manifest, exact versions, citations, and preprocessing configuration.
+- Automated tests for data loading, label mapping, leakage boundaries, SafetyGate decisions, joint constraints, and replay determinism.
+
+Do not use a visually impressive animation as a substitute for measured decoding performance.
+
+## 11. Implementation phases and exit criteria
+
+### Phase 0: freeze and document the baseline
+- Preserve current robot and EEG benchmark code.
+- Record the exact existing baseline commit and test results.
+- Mark the bilateral hand work as planned until implemented.
+
+**Exit:** baseline can still be reproduced and existing tests remain green.
+
+### Phase 1: dataset audit and loaders
+- Implement independent adapters for PhysioNet, BCI IV-2a, MOVING2024, and finger imagery.
+- Produce a validated dataset manifest and event-count report.
+- Keep each dataset's label vocabulary separate.
+
+**Exit:** loader tests verify channels, sampling rates, events, participants, sessions, and expected trial counts.
+
+### Phase 2: hand-selection baseline
+- Evaluate left/right hand imagery using PhysioNet and BCI IV-2a separately.
+- Add rest/abstention handling.
+- Report participant-disjoint results.
+
+**Exit:** a reproducible hand-selection report with confusion matrix, false activations, and per-participant results.
+
+### Phase 3: gesture and finger experiments
+- Evaluate open/close, wrist rotation, and finger tapping on MOVING2024 motor-imagery segments.
+- Evaluate five-way finger imagery on the finger dataset.
+- Keep motor-execution data separate.
+- Test cue-order confounding and transfer.
+
+**Exit:** independent reports for each movement family, with no unsupported class or trajectory claims.
+
+### Phase 4: hybrid bilateral hand digital twin
+- Implement both articulated virtual hands.
+- Add semantic action interface and deterministic joint controller.
+- Connect SafetyGate to the virtual joints.
+- Add audit panel and replay controls.
+
+**Exit:** replayed semantic actions move the correct virtual hand, joint constraints hold, and every rejection is logged.
+
+### Phase 5: streaming replay and balance benchmark
+- Add causal preprocessing and ring-buffer inference.
+- Benchmark window lengths and update intervals.
+- Compare candidate models on identical folds.
+- Measure latency, accuracy, false activations, and jitter.
+
+**Exit:** a documented operating point selected on validation data and reported on untouched test data.
+
+### Phase 6: integrated research demonstration
+- Run held-out EEG recordings through the full pipeline.
+- Demonstrate open/close, wrist, and supported finger actions.
+- Show uncertain predictions being restricted or safely stopped.
+- Publish the full reproducibility bundle.
+
+**Exit:** repeatable end-to-end demonstration with no hidden manual intervention in the decision path.
+
+### Phase 7: optional clinical relevance and lower limbs
+- Review whether an ethically approved study with people with limb loss is feasible.
+- Expand to lower limbs only after the hand-first architecture and evaluation are stable.
+- Treat lower-limb data and models as a separate research workstream.
+
+## 12. Claims and safety policy
+
+Until the relevant experiments are completed, describe NeuroSafe as an **EEG-driven bilateral virtual prosthetic-hand research prototype**.
 
 Do not claim:
-- Clinical readiness or suitability for real amputees.
-- Independent control of every finger from the current PhysioNet data.
-- Walking control from foot imagery alone.
-- Better accuracy or lower latency without a matched benchmark.
-- Real-time performance from offline, cue-aligned replay.
+- Clinical readiness or suitability for unsupervised use by amputees.
+- Independent simultaneous control of all five fingers from the current datasets.
+- Continuous joint-angle control from class-only imagery labels.
+- Validated detailed left-hand gestures based only on right-hand MOVING2024 recordings.
+- Better accuracy or lower latency without matched test results.
+- Real-time performance from offline cue-aligned replay.
 
-The strongest competition contribution is a reproducible comparison of hierarchical multi-limb decoding, participant adaptation, low-latency streaming, and confidence-aware simulated prosthesis control, with explicit evidence of both performance and failure cases.
+The planned contribution is a reproducible, hierarchical, hybrid EEG-to-virtual-hand control pipeline that measures the trade-off between recognition, response time, and movement stability, and makes failures and safety rejections visible.
