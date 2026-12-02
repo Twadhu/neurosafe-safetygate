@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -80,10 +81,20 @@ def load_milimbeeg_hand_epochs(
 
     cache_root = Path(data_dir)
     cache_root.mkdir(parents=True, exist_ok=True)
-    recordings = dataset.get_data(
-        subjects=selected_subjects,
-        cache_config={"path": str(cache_root), "use": False},
-    )
+    # Pin this process to NEMAR so a temporary NEMAR failure does not silently
+    # fall back to the upstream whole-dataset archive.
+    previous_provider = os.environ.get("MOABB_DOWNLOAD_PROVIDER")
+    os.environ["MOABB_DOWNLOAD_PROVIDER"] = "nemar"
+    try:
+        recordings = dataset.get_data(
+            subjects=selected_subjects,
+            cache_config={"path": str(cache_root), "use": False},
+        )
+    finally:
+        if previous_provider is None:
+            os.environ.pop("MOABB_DOWNLOAD_PROVIDER", None)
+        else:
+            os.environ["MOABB_DOWNLOAD_PROVIDER"] = previous_provider
 
     all_x: list[np.ndarray] = []
     all_y: list[np.ndarray] = []
@@ -248,9 +259,8 @@ def run_milimbeeg_hand_evaluation(
     prediction_rows: list[dict[str, object]] = []
 
     for train_indices, test_indices, held_out in participant_splits(groups):
-        validation_subject = next(
-            subject for subject in subject_ids if subject != held_out
-        )
+        held_out_position = subject_ids.index(held_out)
+        validation_subject = subject_ids[(held_out_position + 1) % len(subject_ids)]
         validation_indices = train_indices[groups[train_indices] == validation_subject]
         fit_indices = train_indices[groups[train_indices] != validation_subject]
         if len(np.unique(y[fit_indices])) != 3 or len(np.unique(y[validation_indices])) < 2:
@@ -283,7 +293,10 @@ def run_milimbeeg_hand_evaluation(
             {
                 "held_out_subject": held_out,
                 "validation_subject": validation_subject,
-                "train_subjects": ";".join(
+                "model_training_subjects": ";".join(
+                    str(subject) for subject in subject_ids if subject != held_out
+                ),
+                "threshold_fit_subjects": ";".join(
                     str(subject) for subject in subject_ids
                     if subject not in {held_out, validation_subject}
                 ),
