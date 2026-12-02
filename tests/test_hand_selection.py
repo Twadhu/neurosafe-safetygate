@@ -59,3 +59,95 @@ def test_training_file_discovery_requires_training_gdf_files(tmp_path):
         discover_bciciv2a_training_files(tmp_path, subjects=[3])
     with pytest.raises(ValueError, match="subjects 1 through 9"):
         discover_bciciv2a_training_files(tmp_path, subjects=[10])
+
+
+
+def test_load_hand_epochs_with_mocked_gdf_reader(tmp_path, monkeypatch):
+    mne = pytest.importorskip("mne")
+    from neurosafe import hand_selection as hs
+
+    path = tmp_path / "A01T.gdf"
+    path.write_bytes(b"mock gdf")
+
+    class FakeRaw:
+        info = {"sfreq": 250.0}
+        ch_names = tuple(f"EEG{i:02d}" for i in range(22))
+
+        def pick(self, picks):
+            assert picks == "eeg"
+            return self
+
+        def filter(self, low, high, **kwargs):
+            assert (low, high) == (8.0, 30.0)
+            return self
+
+    class FakeEpochs:
+        def __init__(self, raw, events, event_id, **kwargs):
+            self.events = events
+
+        def get_data(self, copy=True):
+            return np.random.default_rng(7).normal(size=(len(self.events), 22, 500))
+
+    events = np.array(
+        [
+            [1800, 0, 3],
+            [2000, 0, 1],
+            [4000, 0, 2],
+            [6000, 0, 1],
+        ],
+        dtype=int,
+    )
+    event_id = {"769": 1, "770": 2, "1023": 3}
+    monkeypatch.setattr(mne.io, "read_raw_gdf", lambda *args, **kwargs: FakeRaw())
+    monkeypatch.setattr(
+        mne, "events_from_annotations", lambda raw, **kwargs: (events, event_id)
+    )
+    monkeypatch.setattr(mne, "Epochs", FakeEpochs)
+
+    x, y, groups, origins = hs.load_bciciv2a_hand_epochs(tmp_path, subjects=[1])
+
+    assert x.shape == (2, 22, 500)
+    assert y.tolist() == [1, 0]
+    assert groups.tolist() == [1, 1]
+    assert len(origins) == 2
+
+
+def test_hand_selection_evaluation_writes_participant_and_trial_reports(
+    tmp_path, monkeypatch
+):
+    from neurosafe import hand_selection as hs
+
+    rng = np.random.default_rng(12)
+    groups = np.repeat(np.arange(1, 6), 12)
+    y = np.tile([0, 1] * 6, 5)
+    x = rng.normal(size=(len(y), 22, 100)).astype(np.float32)
+    x[y == 0] *= 0.5
+    x[y == 1] *= 2.0
+    origins = [
+        {
+            "subject": int(subject),
+            "trial_index": index,
+            "cue_sample": index * 100,
+            "true_hand": "LEFT_HAND" if label == 0 else "RIGHT_HAND",
+            "source_file": f"A{subject:02d}T.gdf",
+        }
+        for index, (subject, label) in enumerate(zip(groups, y, strict=True))
+    ]
+    monkeypatch.setattr(
+        hs,
+        "load_bciciv2a_hand_epochs",
+        lambda data_dir, subjects: (x, y, groups, origins),
+    )
+
+    result = hs.run_bciciv2a_hand_selection(
+        data_dir=tmp_path,
+        subjects=range(1, 6),
+        output_dir=tmp_path / "reports",
+    )
+
+    assert result["subjects"] == [1, 2, 3, 4, 5]
+    assert result["trials"] == len(y)
+    assert result["mean_balanced_accuracy"] > 0.9
+    assert (tmp_path / "reports" / "participant_results.csv").is_file()
+    assert (tmp_path / "reports" / "predictions.csv").is_file()
+    assert (tmp_path / "reports" / "summary.json").is_file()
