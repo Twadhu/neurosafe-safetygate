@@ -144,7 +144,7 @@ The current research milestone is **hand-level control only**. It focuses on res
 
 MILimbEEG provides 60 participants, 16 EEG channels, and motor-imagery labels for rest, left-hand closing, and right-hand closing. NeuroSafe uses the MOABB adapter and requests selected participant IDs rather than starting with the complete dataset.
 
-The dataset is stored in a local cache under `.cache/milimbeeg/`. It is not committed to GitHub or copied to Google Cloud Storage.
+The source archive is approximately 0.5 GB compressed (about 1.10 GB as listed by NEMAR). MOABB may download the complete archive once on the first run, then cache it locally under `.cache/milimbeeg/`. The evaluation processes only the requested participants. The data is not committed to GitHub or copied to Google Cloud Storage.
 
 For Python 3.11 or later, install the optional dataset integration:
 
