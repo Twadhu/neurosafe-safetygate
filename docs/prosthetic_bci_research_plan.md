@@ -38,7 +38,7 @@ Build the first demonstrator around the following staged movement set:
 | 2 | Close hand / grasp pose | Discrete movement primitive |
 | 2 | Wrist rotation | Discrete movement primitive |
 | 3 | Finger tapping | Discrete movement primitive |
-| 3 | Thumb, index, middle, ring, little finger | One-at-a-time finger selection / imagery class |
+| 3 | Thumb, index, middle, little finger | One-at-a-time finger imagery; dataset-supported classes only |
 | 4 | Smooth finger and wrist trajectories | Continuous targets only where synchronized kinematic labels support them |
 
 Do not imply that all these movements are decoded from one dataset. The vocabulary is the target interface; each model capability must be linked to a dataset and separately evaluated.
@@ -51,9 +51,9 @@ A mirrored left-hand animation may be used as a clearly labelled visualization p
 
 ### 3.3 Finger-control boundary
 
-The five-finger imagery dataset supplies separate finger cue classes. It supports experiments that identify which finger was cued or imagined. It does not, by itself, provide continuous joint angles or prove simultaneous independent movement of all five fingers.
+The CMU individual-finger EEG-BCI dataset supplies four right-hand finger classes: thumb, index, middle, and pinky. It supports one-finger-at-a-time imagery and execution experiments, including real-time robotic feedback in the original study. It does not include a ring-finger class, and its cue labels do not automatically provide continuous joint angles for every finger.
 
-Start with one finger at a time. Map a recognized finger class to a predefined, bounded virtual finger movement. Treat simultaneous multi-finger control as a later multi-label task requiring appropriate recordings and evaluation.
+Start with one finger at a time. Map a recognized finger class to a predefined, bounded virtual finger movement. Use the separate NEMAR five-finger imagery dataset only as a distinct experiment for ring-finger coverage. Treat simultaneous multi-finger control as a later multi-label task requiring suitable recordings and evaluation.
 
 ## 4. Dataset strategy and scientific boundaries
 
@@ -64,7 +64,8 @@ Use dataset-specific experiments and adapters. Do not concatenate unrelated prot
 | PhysioNet EEGMMIDB | Core baseline | Rest and imagined left/right unilateral fist movement in the appropriate runs | Run-dependent T1/T2 meanings; no individual finger or continuous hand-joint labels |
 | BCI Competition IV-2a / BNCI 2014-001 | Core laterality benchmark | Left hand, right hand, feet, tongue imagery; use hand classes for hand selection | Does not provide individual finger control |
 | MOVING2024 | Primary detailed-hand dataset | Right-hand open/close, wrist rotation, finger tapping, with synchronized Virtual Glove kinematics | 11 healthy participants, one session, fixed action order; right hand only |
-| Finger Motor Imagery / NEMAR on008446 | Finger-specific experiment | Five cue classes: thumb, index, middle, ring, little finger | Finger imagery classification is not continuous joint control or simultaneous independent actuation |
+| CMU individual-finger EEG-BCI (Ding et al., 2025) | Primary fine-finger dataset | Right-hand thumb, index, middle, pinky; MI and ME; 21 selected participants; 128 channels at 1024 Hz | No ring finger; right hand only; large 502.77 GB download; CC BY-NC 4.0 non-commercial license |
+| Finger Motor Imagery / NEMAR on008446 | Secondary finger experiment | Five cue classes: thumb, index, middle, ring, little finger | Different protocol; finger imagery classification is not continuous joint control or simultaneous independent actuation |
 | MILimbEEG | Optional external robustness study | Left/right hand closing and a small exploratory clinical subgroup analysis | Only two amputee participants are listed; not enough for a general amputee-performance claim |
 
 ### 4.1 Dataset-specific rules
@@ -80,6 +81,17 @@ Use dataset-specific experiments and adapters. Do not concatenate unrelated prot
 - Use left-hand and right-hand imagery as a separate laterality benchmark.
 - Keep feet and tongue classes in the four-class experiment when reproducing the full benchmark.
 - Report the hand-only subset separately if the task is reduced to left versus right hand.
+
+**CMU individual-finger EEG-BCI dataset (Ding et al., 2025)**
+- Use the Figshare version 2 dataset for individual-finger motor imagery and movement-execution experiments.
+- The study reports 21 right-handed, able-bodied participants who completed the main study. Sixteen participants completed additional sessions.
+- The acquisition used 128-channel EEG at 1024 Hz. The public dataset is approximately 502.77 GB and is licensed CC BY-NC 4.0.
+- The four finger labels are thumb, index, middle, and pinky. There is no ring-finger label in this dataset.
+- Keep MI and ME data separate. Use MI as the primary intention-decoding task and ME as a separate comparison condition.
+- The study's 21 participants were selected after screening; its reported online results are not a cross-participant baseline for NeuroSafe.
+- Do not commit the dataset to GitHub. Do not use it commercially without permission or a suitable separate license.
+- Dataset: https://doi.org/10.1184/R1/29104040
+- Paper: https://doi.org/10.1038/s41467-025-61064-x
 
 **MOVING2024**
 - Treat motor-imagery and motor-execution segments as distinct conditions.
@@ -361,9 +373,10 @@ Do not use a visually impressive animation as a substitute for measured decoding
 
 ### Phase 3: gesture and finger experiments
 - Evaluate open/close, wrist rotation, and finger tapping on MOVING2024 motor-imagery segments.
-- Evaluate five-way finger imagery on the finger dataset.
-- Keep motor-execution data separate.
-- Test cue-order confounding and transfer.
+- Evaluate 2-, 3-, and 4-class individual-finger decoding on the CMU dataset, using the published class subsets: thumb/pinky; thumb/index/pinky; and thumb/index/middle/pinky.
+- Keep MI and ME data separate, and reproduce the subject-specific fine-tuning setup only as a separate within-participant experiment.
+- Use NEMAR on008446 as a distinct five-finger imagery experiment if ring-finger coverage is needed.
+- Test session transfer, participant transfer, and the effect of calibration.
 
 **Exit:** independent reports for each movement family, with no unsupported class or trajectory claims.
 
