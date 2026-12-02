@@ -168,7 +168,7 @@ artifacts/milimbeeg_hand_control/
     summary.json
 ```
 
-The first experiment uses motor-imagery data only. It reports accuracy, balanced accuracy, macro-F1, movement coverage, false movement during rest, and wrong-hand rate. It does not claim clinical validation; the dataset lists only two amputee participants.
+The first experiment uses motor-imagery data only. It reports accuracy, balanced accuracy, macro-F1, movement coverage, false movement during rest, and wrong-hand rate. The saved model is a research artifact and needs independent calibration before any later deployment. This is not clinical validation; the dataset lists only two amputee participants.
 
 ### Existing hand-laterality benchmark
 
