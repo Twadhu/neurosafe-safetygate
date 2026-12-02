@@ -51,7 +51,7 @@ def test_loader_rejects_invalid_subjects(tmp_path):
 
 def test_cross_subject_evaluation_writes_hand_reports(tmp_path, monkeypatch):
     rng = np.random.default_rng(21)
-    subjects = np.repeat(np.arange(1, 6), 30)
+    groups = np.repeat(np.arange(1, 6), 30)
     labels = np.tile(np.repeat([0, 1, 2], 10), 5)
     scales = np.choose(labels, [0.25, 1.0, 2.5])
     x = rng.normal(size=(len(labels), 16, 250)).astype(np.float32)
@@ -65,7 +65,7 @@ def test_cross_subject_evaluation_writes_hand_reports(tmp_path, monkeypatch):
             "event_sample": index * 500,
             "true_intent": milimb.HAND_CLASS_NAMES[int(label)],
         }
-        for index, (subject, label) in enumerate(zip(subjects, labels, strict=True))
+        for index, (subject, label) in enumerate(zip(groups, labels, strict=True))
     ]
     monkeypatch.setattr(
         milimb,
