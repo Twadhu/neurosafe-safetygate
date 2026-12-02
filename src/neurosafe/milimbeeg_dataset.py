@@ -57,9 +57,10 @@ def load_milimbeeg_hand_epochs(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[dict[str, object]]]:
     """Load MI trials for rest, left-hand closing, and right-hand closing.
 
-    MOABB requests only the selected participants from MILimbEEG. The dataset
-    contains 16 EEG channels at 125 Hz and 4-second trials. This loader uses
-    the imagery recordings only; motor-execution recordings are not mixed in.
+    The evaluation processes only the selected participants. The current
+    MOABB source adapter may download the complete approximately 0.5 GB source
+    archive once and cache it locally. The dataset contains 16 EEG channels
+    at 125 Hz and 4-second trials. Imagery recordings only are used.
     """
     if tmin < 0 or tmax <= tmin or tmax > 3.992:
         raise ValueError("Epoch bounds must satisfy 0 <= tmin < tmax <= 3.992 seconds")
