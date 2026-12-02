@@ -2,7 +2,7 @@
 
 ## Status
 
-Approved hands-only research architecture. The first milestone controls two virtual hands at the whole-hand level. Independent finger decoding is deferred. This document describes the intended design and does not claim that the complete hand simulator or live BCI has already been implemented.
+Approved hands-only research architecture. The repository now contains a deterministic bilateral whole-hand kinematic core with coupled grasp synergy and SafetyGate-output mapping. A rendered 3D hand model, live BCI, and hardware control are not yet implemented. Independent finger decoding is deferred.
 
 ## 1. End-to-end flow
 
@@ -146,7 +146,7 @@ Research tests:
 1. Freeze the existing PhysioNet and SafetyGate baseline.
 2. Implement and test the MILimbEEG participant-selective data adapter.
 3. Evaluate rest, left-hand closing, and right-hand closing with participant-disjoint folds.
-4. Add a deterministic bilateral hand digital twin with coupled whole-hand poses.
+4. Extend the committed bilateral hand kinematic core with a rendered 3D hand view using the same coupled whole-hand poses.
 5. Integrate SafetyGate and local joint limits.
 6. Add MOVING2024 right-hand open/close and wrist-rotation evaluation as a separate experiment.
 7. Connect recorded-EEG streaming replay and measure end-to-end latency.
