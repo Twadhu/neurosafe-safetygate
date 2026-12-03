@@ -1,5 +1,7 @@
 """Plotly 3D articulated upper-limb animation."""
 
+# ruff: noqa: I001
+
 from __future__ import annotations
 
 from .kinematics import arm_forward_kinematics
