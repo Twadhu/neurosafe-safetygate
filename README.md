@@ -8,7 +8,7 @@ This repository is the first working stage of Abdullah Abbas's longer NeuroSafe 
 plan. The current goal is a reproducible simulation and public-EEG research prototype. The
 future goal is safe and adaptive shared control for assistive robots.
 
-## What works in version 1.0
+## What works in version 1.1
 
 - Configurable SafetyGate decision engine.
 - Checks for confidence, uncertainty, obstacles, stale messages, invalid probabilities,

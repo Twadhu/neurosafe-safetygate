@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0
+
+- Added Robotics Studio, an interactive 3D bilateral upper-limb digital twin.
+- Added a validated signal library with JSON/CSV import and recorded PhysioNet pilot replay.
+- Added shoulder, elbow, forearm, wrist, palm, thumb, and finger kinematics.
+- Added confidence-gated replay, restricted-speed motion, obstacle overrides, and safe holds.
+- Added animated 3D playback, event audit logs, joint telemetry, and CSV exports.
+- Added tests for signal validation, kinematics, and deterministic replay.
+
+
 ## 1.0.0
 
 - Added nested participant isolation for confidence-threshold selection.

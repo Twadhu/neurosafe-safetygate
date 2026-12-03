@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "neurosafe-safetygate"
-version = "1.0.0"
-description = "A confidence-aware safety layer for EEG-controlled assistive robots."
+version = "1.1.0"
+description = "A confidence-aware safety layer and 3D virtual upper-limb robotics simulator."
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{name = "Abdullah Faisal Abdo Othman Abbas"}]
