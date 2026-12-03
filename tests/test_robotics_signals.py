@@ -92,5 +92,5 @@ def test_physionet_adapter_replays_one_participant_and_keeps_source_labels(tmp_p
 
 
 def test_sequence_from_dict_requires_events():
-    with pytest.raises(ValueError, match="events array"):
+    with pytest.raises(TypeError, match="events must be an array"):
         sequence_from_dict({"signal_id": "empty"})

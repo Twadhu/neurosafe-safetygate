@@ -56,9 +56,10 @@ class SignalEvent:
             raise ValueError("Signal confidence must be between 0 and 1")
         if self.duration_s <= 0:
             raise ValueError("Signal duration must be greater than zero")
-        if self.obstacle_distance_m is not None:
-            if not math.isfinite(self.obstacle_distance_m) or self.obstacle_distance_m < 0:
-                raise ValueError("Obstacle distance must be a finite non-negative number")
+        if self.obstacle_distance_m is not None and (
+            not math.isfinite(self.obstacle_distance_m) or self.obstacle_distance_m < 0
+        ):
+            raise ValueError("Obstacle distance must be a finite non-negative number")
 
 
 @dataclass(frozen=True)
@@ -101,11 +102,11 @@ def normalize_intent(value: str) -> str:
 def sequence_from_dict(payload: dict[str, Any]) -> SignalSequence:
     raw_events = payload.get("events")
     if not isinstance(raw_events, list):
-        raise ValueError("Signal JSON must contain an events array")
+        raise TypeError("Signal JSON events must be an array")
     events = []
     for index, row in enumerate(raw_events):
         if not isinstance(row, dict):
-            raise ValueError(f"Event {index + 1} must be an object")
+            raise TypeError(f"Event {index + 1} must be an object")
         timestamp = row.get("timestamp_s", row.get("time_s", row.get("timestamp")))
         intent = row.get("intent", row.get("action", row.get("command")))
         if timestamp is None or intent is None:
@@ -147,7 +148,7 @@ def load_signal_json(source: str | Path | bytes) -> SignalSequence:
         text = Path(source).read_text(encoding="utf-8-sig")
     payload = json.loads(text)
     if not isinstance(payload, dict):
-        raise ValueError("Signal JSON root must be an object")
+        raise TypeError("Signal JSON root must be an object")
     return sequence_from_dict(payload)
 
 

@@ -84,7 +84,7 @@ with st.sidebar:
         )
         try:
             sequence = load_signal_json(selected_file)
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, TypeError) as error:
             st.error(f"Could not load this signal: {error}")
             st.stop()
 
@@ -124,7 +124,7 @@ with st.sidebar:
                     signal_id=Path(uploaded.name).stem,
                     name=uploaded.name,
                 )
-        except (UnicodeDecodeError, ValueError, OSError) as error:
+        except (UnicodeDecodeError, ValueError, TypeError, OSError) as error:
             st.error(f"Signal file could not be imported: {error}")
             st.stop()
 

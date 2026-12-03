@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import numpy as np
 
 from .kinematics import arm_forward_kinematics
@@ -31,7 +29,7 @@ def _line_coordinates(lines: list[np.ndarray]) -> tuple[list[float | None], list
     return x, y, z
 
 
-def _arm_trace_data(pose, side: str, color: str) -> list[Any]:
+def _arm_trace_data(pose, side: str, color: str) -> list[object]:
     import plotly.graph_objects as go
 
     skeleton = arm_forward_kinematics(pose, side)
@@ -70,7 +68,7 @@ def _arm_trace_data(pose, side: str, color: str) -> list[Any]:
     ]
 
 
-def _body_trace() -> Any:
+def _body_trace() -> object:
     import plotly.graph_objects as go
 
     return go.Scatter3d(
