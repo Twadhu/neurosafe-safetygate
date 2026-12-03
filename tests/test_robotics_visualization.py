@@ -1,7 +1,5 @@
 import pytest
 
-pytest.importorskip("plotly")
-
 from neurosafe.robotics.replay import replay_signal
 from neurosafe.robotics.signals import SignalEvent, SignalSequence
 from neurosafe.robotics.visualization import build_robot_figure
@@ -21,6 +19,7 @@ def _long_signal():
 
 
 def test_plotly_figure_contains_bilateral_rig_animation_and_timeline():
+    pytest.importorskip("plotly")
     replay = replay_signal(_long_signal(), fps=12)
     figure = build_robot_figure(replay, playback_speed=1.25)
 
@@ -33,6 +32,7 @@ def test_plotly_figure_contains_bilateral_rig_animation_and_timeline():
 
 
 def test_plotly_figure_rejects_non_positive_playback_speed():
+    pytest.importorskip("plotly")
     replay = replay_signal(_long_signal(), fps=8)
     with pytest.raises(ValueError, match="Playback speed"):
         build_robot_figure(replay, playback_speed=0)
