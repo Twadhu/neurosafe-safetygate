@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import numpy as np
-
 from .kinematics import arm_forward_kinematics
 from .replay import ReplayResult
 
@@ -14,7 +12,7 @@ JOINT_COLOR = "#dce5f2"
 BODY_COLOR = "#64748b"
 
 
-def _line_coordinates(lines: list[np.ndarray]) -> tuple[list[float | None], list[float | None], list[float | None]]:
+def _line_coordinates(lines: list[object]) -> tuple[list[float | None], list[float | None], list[float | None]]:
     x: list[float | None] = []
     y: list[float | None] = []
     z: list[float | None] = []
@@ -83,7 +81,7 @@ def _body_trace() -> object:
     )
 
 
-def build_robot_figure(replay: ReplayResult, playback_speed: float = 1.0) -> Any:
+def build_robot_figure(replay: ReplayResult, playback_speed: float = 1.0) -> object:
     """Create an interactive 3D figure with built-in play, pause, and timeline."""
     import plotly.graph_objects as go
 
