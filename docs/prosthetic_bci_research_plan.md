@@ -9,7 +9,7 @@ This plan supersedes the earlier four-limb direction. The approved scope is:
 - **Optimization priority:** balance classification quality, end-to-end latency, and movement stability.
 - **Future extension:** lower-limb prostheses remain a later phase. Do not implement or benchmark leg control as part of the initial hands-first milestone.
 
-The current robot, ROS 2, Gazebo, and steering experiments remain historical software-validation references. Preserve their code and tests while making the bilateral hand simulator the primary demonstrator. A deterministic whole-hand kinematic core and MILimbEEG evaluation pipeline are now present in the research branch. The real dataset run, rendered 3D hands, and complete recorded-EEG-to-hand replay remain pending.
+The current robot, ROS 2, Gazebo, and steering experiments remain preserved software-validation references. The bilateral hand simulator is now the primary demonstrator. A deterministic whole-hand kinematic core, MILimbEEG evaluation pipeline, and software-only 3D bilateral upper-limb Robotics Studio are implemented. Further real-data validation and a continuous recorded-EEG-to-hand protocol remain pending.
 
 ### Current implementation status in the research branch
 
@@ -20,7 +20,7 @@ The current robot, ROS 2, Gazebo, and steering experiments remain historical sof
 | MILimbEEG hand-intent loader and evaluator | Implemented in code | Automated tests use synthetic MNE data; no real MILimbEEG result is claimed yet |
 | SafetyGate mapping for hand predictions | Implemented in the evaluation path | Requires evaluation on real held-out participant data |
 | Bilateral whole-hand kinematic core | Implemented in code | Unit tests cover coupled grasp motion, restricted speed, HOLD, and SAFE_STOP |
-| Rendered 3D bilateral hands | Not yet implemented | Planned after real-data baseline checks |
+| Rendered 3D bilateral upper limbs | Implemented in Robotics Studio | Kinematic visualization only; no physical or biomechanical validation |
 | MOVING2024 open/close and wrist decoder | Not yet implemented | Separate right-hand experiment |
 | Streaming replay and live EEG | Not yet implemented | Later phase; no physical hardware control |
 
@@ -52,7 +52,7 @@ The first demonstrator controls two virtual prosthetic hands using a small, evid
 | Deferred | Independent finger selection or tapping | Outside the current milestone |
 | Deferred | Continuous finger/joint-angle decoding | Outside the current milestone |
 
-The virtual hands may contain five visible fingers, but the first controller moves them together through a predefined whole-hand grasp synergy. It does not decode separate finger commands. The default open pose is a simulator starting state; a REST/HOLD prediction must keep the current safe pose rather than automatically opening or closing the hand.
+The EEG-driven hand controller moves the fingers together through a predefined whole-hand grasp synergy and does not decode separate finger commands. Robotics Studio also accepts explicitly authored simulator-only finger demonstration events. Those demonstration events are not EEG classes. The default open pose is a simulator starting state; a REST/HOLD prediction must keep the current safe pose rather than automatically opening or closing the hand.
 
 Do not imply that one dataset supports every action. Each decoder output must be tied to the dataset and condition that actually support it.
 
@@ -240,7 +240,7 @@ Each hand should contain:
 - Little finger.
 - Wrist rotation and flexion/extension.
 
-The visual model may contain five fingers, but the current controller treats them as one coordinated hand-level grasp synergy. It does not expose independent finger commands or claim finger-specific EEG decoding.
+The EEG-driven control path treats the hand as one coordinated grasp synergy and does not claim finger-specific EEG decoding. The separate Robotics Studio demonstration layer can animate individual finger channels from hand-authored commands for visualization and software testing.
 
 The simulator should support:
 - Open-hand starting pose.
@@ -248,7 +248,7 @@ The simulator should support:
 - A controlled whole-hand grasp pose.
 - Bounded wrist rotation where the dataset supports it.
 
-Finger joints may be articulated internally to render a realistic grasp, but they move together under a predefined pose.
+For EEG-driven actions, finger joints remain coupled under the predefined grasp pose. The simulation-only command library may articulate a selected finger independently, but those commands are not inferred from the current EEG datasets.
 
 The grasp pose is initially a predefined simulator target, not a claim that EEG decoded an object's weight, shape, or grasp force.
 
@@ -401,7 +401,7 @@ Do not use a visually impressive animation as a substitute for measured decoding
 **Exit:** separate reports for bilateral hand closing and the supported right-hand movement primitives. No finger-specific or left-wrist claims.
 
 ### Phase 4: hybrid bilateral hand digital twin
-- Extend the committed deterministic whole-hand kinematic core with a rendered bilateral hand model.
+- Keep all five fingers coupled through the predefined grasp synergy; do not add individual finger commands.
 - Keep all five fingers coupled through the predefined grasp synergy; do not add individual finger commands.
 - Connect the MILimbEEG output and SafetyGate result to the local joint controller.
 - Add an audit panel and replay controls.
@@ -435,7 +435,7 @@ Until the relevant experiments are completed, describe NeuroSafe as an **EEG-dri
 
 Do not claim:
 - Clinical readiness or suitability for unsupervised use by amputees.
-- Independent or simultaneous finger control in the current milestone.
+- Independent finger decoding from EEG or EEG-driven simultaneous finger control in the current milestone.
 - Continuous joint-angle control from class-only imagery labels.
 - Left-hand open/close or wrist-rotation decoding based only on right-hand MOVING2024 recordings.
 - Better accuracy or lower latency without matched test results.

@@ -1,0 +1,28 @@
+{
+  "signal_id": "precision-finger-demo",
+  "name": "Precision finger gestures",
+  "description": "A virtual hand demonstration for individual index, middle, ring, and pinky flexion plus thumb opposition and pinch.",
+  "source_type": "synthetic_demo",
+  "sampling_rate_hz": 2,
+  "metadata": {
+    "purpose": "Demonstrate the simulator's individual finger joints",
+    "provenance": "Manually authored demonstration sequence",
+    "not_raw_eeg": true,
+    "independent_finger_decoding": false
+  },
+  "events": [
+    {"timestamp_s": 0.0, "intent": "OPEN_LEFT_HAND", "confidence": 0.99, "duration_s": 0.4},
+    {"timestamp_s": 0.7, "intent": "LEFT_INDEX_FLEX", "confidence": 0.95, "duration_s": 0.55},
+    {"timestamp_s": 1.5, "intent": "OPEN_LEFT_HAND", "confidence": 0.95, "duration_s": 0.45},
+    {"timestamp_s": 2.2, "intent": "LEFT_MIDDLE_FLEX", "confidence": 0.95, "duration_s": 0.55},
+    {"timestamp_s": 3.0, "intent": "OPEN_LEFT_HAND", "confidence": 0.95, "duration_s": 0.45},
+    {"timestamp_s": 3.7, "intent": "LEFT_RING_FLEX", "confidence": 0.95, "duration_s": 0.55},
+    {"timestamp_s": 4.5, "intent": "OPEN_LEFT_HAND", "confidence": 0.95, "duration_s": 0.45},
+    {"timestamp_s": 5.2, "intent": "LEFT_PINKY_FLEX", "confidence": 0.95, "duration_s": 0.55},
+    {"timestamp_s": 6.0, "intent": "OPEN_LEFT_HAND", "confidence": 0.95, "duration_s": 0.45},
+    {"timestamp_s": 6.7, "intent": "LEFT_THUMB_OPPOSE", "confidence": 0.94, "duration_s": 0.55},
+    {"timestamp_s": 7.5, "intent": "LEFT_PINCH", "confidence": 0.96, "duration_s": 0.65},
+    {"timestamp_s": 8.4, "intent": "CLOSE_LEFT_HAND", "confidence": 0.96, "duration_s": 0.7},
+    {"timestamp_s": 9.4, "intent": "OPEN_LEFT_HAND", "confidence": 0.98, "duration_s": 0.7}
+  ]
+}

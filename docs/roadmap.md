@@ -15,38 +15,47 @@
 - Downloaded correct left/right imagery runs 4, 8, and 12.
 - Evaluated 450 trials with leave-one-participant-out isolation.
 - Archived participant-level and aggregate results.
-- Next: scale to all valid participants and compare stronger transfer-learning baselines.
+- A separate MILimbEEG pipeline supports rest and bilateral hand-closing imagery.
 
-## Milestone 3: Robot simulation
+## Milestone 3: Robot simulation and safety integration
 
-- Status: integration code implemented in version 0.3.
+- Status: differential-drive ROS 2 and Gazebo integration code implemented.
 - Added EEG prediction, safety status, emergency-stop, lidar, and velocity topics.
 - Connected SafetyGate to a differential-drive Gazebo robot.
 - Added lidar obstacle overrides and a reproducible real-prediction replay node.
-- Next: execute acceptance tests on an Ubuntu 24.04 ROS 2 Jazzy workstation.
-
-## Version 1.0 software-completion status
-
-- Implemented two participant-disjoint EEG baselines on identical folds.
-- Implemented validation-only confidence-threshold selection.
-- Implemented shared control, lidar fail-closed behavior, and a prediction watchdog.
-- Implemented a real-EEG dashboard and machine-readable reports.
-- Published explicit acceptance criteria and reproducibility configuration.
-
-Version 1.0 is the completed research-software prototype. It is not the end of the scientific
-project. The next meaningful research upgrade is a stronger representation-learning or domain-
-generalization model evaluated on a larger participant cohort, followed by live closed-loop EEG.
+- Graphical Gazebo acceptance still requires the documented ROS 2 workstation environment.
 
 ## Milestone 4: Research evaluation
 
+- Implemented participant-disjoint EEG baselines and validation-only confidence thresholds.
+- Preserve participant-level results and trial-level predictions for audit.
 - Compare direct execution with SafetyGate under identical trials.
-- Tune thresholds on validation data only.
-- Add cross-session and cross-subject evaluation.
-- Produce figures, ablation tables, report, poster, and demonstration video.
+- Expand cross-session and cross-subject evaluation without tuning on held-out participants.
+- Produce reproducible figures, ablation tables, reports, and demonstration material.
 
-## Milestone 5: Optional physical prototype
+## Milestone 5: Robotics Studio digital twin
 
-- Start only after simulation acceptance tests pass.
-- Use a local microcontroller emergency stop and obstacle stop independent of the AI model.
-- Document wiring, power limits, failure modes, and reset procedure.
+- Status: implemented as a software-only 3D bilateral upper-limb simulator.
+- Added a validated prerecorded signal catalog and JSON/CSV import.
+- Added replay of the existing offline PhysioNet pilot predictions by participant and policy.
+- Added shoulder, elbow, forearm, wrist, palm, thumb, and four finger-chain kinematics.
+- Added whole-hand open/close, pinch, thumb opposition, individual finger-flex demonstrations,
+  bilateral reaching, and neutral return.
+- Routed requested motion through SafetyGate with restricted-speed trajectories and safe holds.
+- Added interactive 3D playback, event audit logs, joint telemetry, and exportable CSV files.
+- Added automated tests for signal validation, forward kinematics, replay, and safety decisions.
 
+## Remaining research work
+
+- Improve the EEG decoder and calibration before making stronger movement-intent claims.
+- Build a true continuous stream protocol only after offline replay is reproducible.
+- Add more validated movement classes only when supported by a suitable dataset.
+- Add richer physical geometry and dynamics if a higher-fidelity digital twin is needed.
+- Do not infer independent finger intent from the current hand-level EEG datasets.
+
+## Optional physical prototype
+
+- Not part of the current build request.
+- Start only after simulation acceptance tests and independent safety engineering.
+- Use a local hardware emergency stop independent of AI inference.
+- Document wiring, power limits, mechanical limits, failure modes, and reset procedure.

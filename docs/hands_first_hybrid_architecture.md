@@ -2,7 +2,7 @@
 
 ## Status
 
-Approved hands-only research architecture. The repository now contains a deterministic bilateral whole-hand kinematic core with coupled grasp synergy and SafetyGate-output mapping. A rendered 3D hand model, live BCI, and hardware control are not yet implemented. Independent finger decoding is deferred.
+Approved hands-first research architecture. The repository contains a deterministic bilateral whole-hand kinematic core with coupled grasp synergy and SafetyGate-output mapping. A software-only 3D bilateral upper-limb view is now available in Robotics Studio. Live BCI and hardware control are not implemented. Independent finger decoding remains deferred.
 
 ## 1. End-to-end flow
 
@@ -146,7 +146,7 @@ Research tests:
 1. Freeze the existing PhysioNet and SafetyGate baseline.
 2. Implement and test the MILimbEEG participant-selective data adapter.
 3. Evaluate rest, left-hand closing, and right-hand closing with participant-disjoint folds.
-4. Extend the committed bilateral hand kinematic core with a rendered 3D hand view using the same coupled whole-hand poses.
+4. Validate the 3D Robotics Studio replay against recorded hand-level EEG prediction outputs while keeping simulator-only finger demonstrations separate from EEG inference.
 5. Integrate SafetyGate and local joint limits.
 6. Add MOVING2024 right-hand open/close and wrist-rotation evaluation as a separate experiment.
 7. Connect recorded-EEG streaming replay and measure end-to-end latency.

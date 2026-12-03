@@ -1,0 +1,20 @@
+{
+  "signal_id": "safety-gate-stress-test",
+  "name": "SafetyGate confidence and obstacle test",
+  "description": "A controlled demonstration of normal motion, restricted motion, low-confidence safe hold, obstacle override, and emergency stop.",
+  "source_type": "synthetic_demo",
+  "sampling_rate_hz": 2,
+  "metadata": {
+    "purpose": "Exercise SafetyGate decisions inside the arm simulator",
+    "provenance": "Synthetic test cases, not measured EEG"
+  },
+  "events": [
+    {"timestamp_s": 0.0, "intent": "OPEN_BOTH_HANDS", "confidence": 0.98, "duration_s": 0.5},
+    {"timestamp_s": 0.9, "intent": "LEFT_ARM_REACH", "confidence": 0.94, "duration_s": 0.9},
+    {"timestamp_s": 2.0, "intent": "CLOSE_LEFT_HAND", "confidence": 0.68, "duration_s": 0.55, "note": "Moderate confidence should slow the gesture"},
+    {"timestamp_s": 2.9, "intent": "RIGHT_ARM_REACH", "confidence": 0.43, "duration_s": 0.8, "note": "Low confidence must be held"},
+    {"timestamp_s": 3.9, "intent": "CLOSE_RIGHT_HAND", "confidence": 0.97, "duration_s": 0.55, "obstacle_distance_m": 0.12, "note": "Obstacle override must stop motion"},
+    {"timestamp_s": 4.9, "intent": "SAFE_STOP", "confidence": 0.99, "duration_s": 0.6, "note": "Emergency stop"},
+    {"timestamp_s": 5.9, "intent": "RETURN_NEUTRAL", "confidence": 0.97, "duration_s": 1.0, "note": "Resume only after the stop event has cleared"}
+  ]
+}

@@ -13,6 +13,7 @@ Write-Host "Running the first reproducible experiment..."
 & .\.venv\Scripts\neurosafe.exe sweep --trials 1000 --seed 42
 & .\.venv\Scripts\neurosafe.exe robot-demo
 
-Write-Host "Setup complete. Start the dashboard with:"
-Write-Host ".\.venv\Scripts\streamlit.exe run app\dashboard.py"
+Write-Host "Setup complete. Launch the 3D Robotics Studio with:"
+Write-Host ".\.venv\Scripts\streamlit.exe run app\robotic_simulator.py"
+Write-Host "Or run: .\scripts\run_robotics_studio.ps1"
 

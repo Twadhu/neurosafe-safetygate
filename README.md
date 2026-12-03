@@ -20,6 +20,10 @@ future goal is safe and adaptive shared control for assistive robots.
 - CSV trial logs, CSV threshold studies, and JSON summaries.
 - Automated unit tests.
 - Optional Streamlit monitoring dashboard.
+- Interactive Robotics Studio with a 3D bilateral upper-limb digital twin.
+- Prerecorded signal library, offline PhysioNet pilot replay, and user JSON/CSV import.
+- Articulated shoulder, elbow, wrist, palm, thumb, and finger kinematics.
+- Animated robot replay, joint telemetry, event audit logs, and confidence-gated motion.
 - PhysioNet left/right motor-imagery evaluation with participant-disjoint folds.
 - Real EEG prediction replay through a ROS 2 SafetyGate node.
 - Gazebo Harmonic differential-drive robot, lidar, obstacles, and ROS bridge.
@@ -70,12 +74,18 @@ Using 2,000 seeded synthetic scenarios with the default thresholds:
 These numbers validate software behaviour under a declared synthetic generator. They are not EEG,
 clinical, hardware, or real-world safety results.
 
-## Dashboard
+## Robotics Studio: interactive 3D simulator
+
+Install the dashboard dependencies and launch the main simulation workspace:
 
 ```bash
 pip install -e ".[dashboard]"
-streamlit run app/dashboard.py
+streamlit run app/robotic_simulator.py
 ```
+
+On Windows PowerShell, run `scripts\run_robotics_studio.ps1` after setup. The studio lets you select a built-in movement sequence, replay one participant from the recorded PhysioNet EEG pilot, or upload a JSON/CSV command sequence. The 3D view animates both articulated arms and hands, while the SafetyGate can execute, restrict, or safely hold each requested movement. See [the Robotics Studio guide](docs/robotics_simulation_studio.md).
+
+The earlier metrics dashboard remains available with `streamlit run app/dashboard.py`.
 
 ## Real PhysioNet EEG baseline
 
@@ -123,11 +133,12 @@ Gazebo Harmonic instructions.
 ## Repository map
 
 ```text
-app/                    Monitoring dashboard
+app/                    Robotics Studio and metrics dashboard
+data/signals/           Built-in prerecorded demo command sequences
 config/                 Safety thresholds
 docs/                   Architecture, metrics, protocol, and roadmap
 reports/                Versioned, reproducible baseline summaries
-src/neurosafe/          Core package, EEG baseline, and experiments
+src/neurosafe/          Core package, EEG baseline, robotics, and experiments
 tests/                  Automated safety and reproducibility tests
 artifacts/              Generated models, CSV logs, and figures
 ```
@@ -182,15 +193,15 @@ The command writes participant results, trial predictions, and a summary to `art
 
 ### Bilateral whole-hand kinematic core
 
-The repository now includes a deterministic, software-only bilateral hand kinematic core. It moves both virtual hands through a coupled whole-hand grasp synergy, maps approved SafetyGate outputs to left/right hand closing, limits motion speed, and holds the last safe pose on SAFE_STOP. Opening is a manual simulator reset, never an EEG rest command.
+The project now includes a software-only 3D bilateral upper-limb simulator. It renders shoulder, elbow, forearm, wrist, palm, thumb, and four finger chains for each hand. It supports reaching, wrist rotation, elbow flexion, grasp/release, pinch, thumb opposition, and individual finger-flex demonstration commands. The replay engine sends each requested action through SafetyGate, slows restricted actions, and preserves the last safe pose on a safe stop.
 
-Run the deterministic hand demonstration:
+Launch the interactive simulator with:
 
 ```bash
-neurosafe hand-demo
+streamlit run app/robotic_simulator.py
 ```
 
-The motion log is written to `artifacts/hand_demo.csv`. This is the tested kinematic core, not yet a rendered 3D hand model or physical prosthesis controller.
+The deterministic CLI hand demonstration remains available with `neurosafe hand-demo`. The 3D digital twin is a kinematic visualization, not a physical prosthesis controller. Individual-finger commands are simulator demonstrations and are not claimed as independently decoded EEG classes.
 
 PhysioNet remains the existing left/right imagery baseline. MOVING2024 is reserved for a separate later experiment on right-hand open/close and wrist rotation. Finger tapping and independent finger control are not part of the current milestone.
 

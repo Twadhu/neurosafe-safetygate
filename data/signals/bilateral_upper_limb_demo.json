@@ -1,0 +1,26 @@
+{
+  "signal_id": "bilateral-upper-limb-demo",
+  "name": "Bilateral upper-limb mission",
+  "description": "A full demonstration of reaching, wrist rotation, pinch, grasp, release, and neutral return on both virtual arms.",
+  "source_type": "synthetic_demo",
+  "sampling_rate_hz": 2,
+  "metadata": {
+    "purpose": "Showcase the full bilateral arm and hand simulation",
+    "provenance": "Deterministic example commands authored for the simulator",
+    "not_raw_eeg": true
+  },
+  "events": [
+    {"timestamp_s": 0.0, "intent": "HOLD", "confidence": 0.99, "duration_s": 0.45, "note": "Initial safe pose"},
+    {"timestamp_s": 0.8, "intent": "LEFT_ARM_REACH", "confidence": 0.96, "duration_s": 0.9},
+    {"timestamp_s": 1.9, "intent": "LEFT_PINCH", "confidence": 0.94, "duration_s": 0.55},
+    {"timestamp_s": 2.7, "intent": "LEFT_WRIST_ROTATE", "confidence": 0.93, "duration_s": 0.7},
+    {"timestamp_s": 3.6, "intent": "OPEN_LEFT_HAND", "confidence": 0.97, "duration_s": 0.55},
+    {"timestamp_s": 4.4, "intent": "RIGHT_ARM_REACH", "confidence": 0.95, "duration_s": 0.9},
+    {"timestamp_s": 5.5, "intent": "RIGHT_PINCH", "confidence": 0.92, "duration_s": 0.55},
+    {"timestamp_s": 6.3, "intent": "OPEN_RIGHT_HAND", "confidence": 0.96, "duration_s": 0.55},
+    {"timestamp_s": 7.1, "intent": "BILATERAL_REACH", "confidence": 0.95, "duration_s": 1.0},
+    {"timestamp_s": 8.3, "intent": "CLOSE_BOTH_HANDS", "confidence": 0.96, "duration_s": 0.65},
+    {"timestamp_s": 9.2, "intent": "OPEN_BOTH_HANDS", "confidence": 0.97, "duration_s": 0.65},
+    {"timestamp_s": 10.1, "intent": "RETURN_NEUTRAL", "confidence": 0.98, "duration_s": 1.0}
+  ]
+}
