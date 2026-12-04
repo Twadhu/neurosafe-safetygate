@@ -34,6 +34,10 @@ def threshold_data(trials: int, seed: int) -> pd.DataFrame:
 
 st.title("NeuroSafe SafetyGate")
 st.caption("Confidence-aware command filtering for assistive robot research")
+st.page_link(
+    "pages/1_Assistive_Communication.py",
+    label="Open the assistive communication board",
+)
 
 with st.sidebar:
     st.header("Experiment controls")

@@ -77,6 +77,20 @@ pip install -e ".[dashboard]"
 streamlit run app/dashboard.py
 ```
 
+## Assistive communication
+
+Run the existing dashboard and select **Open the assistive communication board**:
+
+```bash
+pip install -e ".[dashboard]"
+streamlit run app/dashboard.py
+```
+
+The board offers short care and daily-needs messages in Arabic, English, and Vietnamese,
+with a manual preview and confirmation. The separate EEG research tab uses the original
+SafetyGate to evaluate suggestions on the recorded 900-window PhysioNet pilot.
+See the [communication workflow and replay results](docs/assistive_communication.md).
+
 ## Real PhysioNet EEG baseline
 
 Version 0.3 downloads public PhysioNet EEG Motor Movement/Imagery runs 4, 8, and 12. These are
