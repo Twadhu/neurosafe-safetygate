@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .kinematics import ARM_DIRECTIONS
+
 SUPPORTED_INTENTS = {
     "HOLD", "REST", "SAFE_STOP", "RETURN_NEUTRAL",
     "OPEN_LEFT_HAND", "OPEN_RIGHT_HAND", "OPEN_BOTH_HANDS",
@@ -21,6 +23,9 @@ SUPPORTED_INTENTS = {
     "LEFT_ARM_REACH", "RIGHT_ARM_REACH", "BILATERAL_REACH",
     "LEFT_ELBOW_FLEX", "RIGHT_ELBOW_FLEX",
     "LEFT_WRIST_ROTATE", "RIGHT_WRIST_ROTATE",
+    "LEFT_WRIST_ROTATE_OUT", "RIGHT_WRIST_ROTATE_OUT",
+    "LEFT_ELBOW_EXTEND", "RIGHT_ELBOW_EXTEND",
+    *(f"{side}_{action}" for side in ("LEFT", "RIGHT", "BOTH") for action in ARM_DIRECTIONS),
 }
 
 ALIASES = {

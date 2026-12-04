@@ -89,7 +89,7 @@ def _command_for_intent(intent: str) -> Command:
         return Command.LEFT
     if intent.startswith("RIGHT_") or intent in {"OPEN_RIGHT_HAND", "CLOSE_RIGHT_HAND"}:
         return Command.RIGHT
-    if intent in {
+    if intent.startswith("BOTH_ARM_") or intent in {
         "OPEN_BOTH_HANDS", "CLOSE_BOTH_HANDS", "BILATERAL_REACH", "RETURN_NEUTRAL"
     }:
         return Command.FORWARD

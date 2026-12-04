@@ -87,6 +87,14 @@ On Windows PowerShell, run `scripts\run_robotics_studio.ps1` after setup. The st
 
 The earlier metrics dashboard remains available with `streamlit run app/dashboard.py`.
 
+## Limb Lab v4 in Python
+
+Launch the existing **Robotics Studio** with `streamlit run app/robotic_simulator.py`.
+Use its **Signal source** menu for the three **Limb Lab v4** modes: text commands,
+manual joint positions, and offline five-class EEG. The modes reuse the project's
+Python signal format, SafetyGate, kinematics and 3D playback.
+See [the Python Limb Lab guide](docs/limb_lab_v4_python.md).
+
 ## Real PhysioNet EEG baseline
 
 Version 0.3 downloads public PhysioNet EEG Motor Movement/Imagery runs 4, 8, and 12. These are

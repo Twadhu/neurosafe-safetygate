@@ -8,6 +8,15 @@ from math import cos, radians, sin
 import numpy as np
 
 FINGER_NAMES = ("thumb", "index", "middle", "ring", "pinky")
+# Pitch, roll and elbow flexion using the existing Studio IK conventions.
+ARM_DIRECTIONS = {
+    "ARM_RAISE": (116.0, 0.0, 12.0),
+    "ARM_LOWER": (8.0, 0.0, 16.0),
+    "ARM_BACK": (-34.0, 0.0, 10.0),
+    "ARM_SIDE": (0.0, -67.0, 8.0),
+    "ARM_INWARD": (36.0, 34.0, 30.0),
+    "ARM_UP_FORWARD": (99.0, 0.0, 10.0),
+}
 
 
 @dataclass(frozen=True)
@@ -90,6 +99,20 @@ def _arm_target(current: ArmPose, intent: str, side: str) -> ArmPose:
             elbow_flex_deg=18.0,
             wrist_pitch_deg=-8.0,
         )
+    suffix = intent.removeprefix(f"{side}_")
+    if suffix in ARM_DIRECTIONS:
+        pitch, roll, elbow = ARM_DIRECTIONS[suffix]
+        return replace(
+            current,
+            shoulder_pitch_deg=pitch,
+            shoulder_roll_deg=roll,
+            shoulder_yaw_deg=0,
+            elbow_flex_deg=elbow,
+        )
+    if intent == f"{side}_ELBOW_EXTEND":
+        return replace(current, elbow_flex_deg=8.0)
+    if intent == f"{side}_WRIST_ROTATE_OUT":
+        return replace(current, forearm_roll_deg=-80.0)
     if intent == f"{side}_ELBOW_FLEX":
         return replace(current, elbow_flex_deg=112.0)
     if intent == f"{side}_WRIST_ROTATE":
@@ -118,6 +141,12 @@ def pose_for_intent(current: RobotPose, intent: str) -> RobotPose:
         return RobotPose(
             _arm_target(current.left, "LEFT_ARM_REACH", "LEFT"),
             _arm_target(current.right, "RIGHT_ARM_REACH", "RIGHT"),
+        )
+    if action.removeprefix("BOTH_") in ARM_DIRECTIONS and action.startswith("BOTH_"):
+        suffix = action.removeprefix("BOTH_")
+        return RobotPose(
+            _arm_target(current.left, f"LEFT_{suffix}", "LEFT"),
+            _arm_target(current.right, f"RIGHT_{suffix}", "RIGHT"),
         )
     for side in ("LEFT", "RIGHT"):
         if action in {f"OPEN_{side}_HAND", f"CLOSE_{side}_HAND"}:

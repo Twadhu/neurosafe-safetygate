@@ -1,22 +1,41 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
+from neurosafe.robotics.kinematics import ArmPose, neutral_pose
+from neurosafe.robotics.limb_lab_eeg import (
+    decide,
+    load_limb_lab_eeg,
+    make_eeg_sequence,
+    recompute_recorded_window,
+    summarize,
+)
 from neurosafe.robotics.replay import replay_signal
 from neurosafe.robotics.signals import (
+    SignalEvent,
+    SignalSequence,
     load_physionet_pilot,
     load_signal_csv,
     load_signal_json,
 )
+from neurosafe.robotics.text_commands import parse_text_sequence
 from neurosafe.robotics.visualization import build_robot_figure
 from neurosafe.safety_gate import SafetyGateConfig
 
 ROOT = Path(__file__).resolve().parents[1]
 SIGNAL_DIR = ROOT / "data" / "signals"
 PILOT_CSV = ROOT / "reports" / "eeg-command-steering-pilot" / "trials.csv"
+LIMB_LAB_EEG = ROOT / "data" / "limb_lab" / "physionet_s008_v4.json.gz"
+
+
+@st.cache_data(show_spinner=False)
+def limb_lab_eeg(path: Path, file_version: int):
+    return load_limb_lab_eeg(path)
+
 
 st.set_page_config(
     page_title="NeuroSafe Robotics Studio",
@@ -67,11 +86,17 @@ with st.sidebar:
     st.markdown("## Signal source")
     source_mode = st.radio(
         "Choose the signal library",
-        ["Built-in demonstrations", "Recorded PhysioNet pilot", "Upload my signal"],
+        [
+            "Built-in demonstrations", "Recorded PhysioNet pilot", "Upload my signal",
+            "Limb Lab v4: Text commands", "Limb Lab v4: Joint positions",
+            "Limb Lab v4: Five-class EEG replay",
+        ],
         help="You can replay included sequences, offline EEG-derived predictions, or your own JSON/CSV events.",
     )
 
     sequence = None
+    initial_pose = None
+    expanded_eeg = None
     if source_mode == "Built-in demonstrations":
         signal_files = sorted(SIGNAL_DIR.glob("*.json"))
         if not signal_files:
@@ -108,6 +133,63 @@ with st.sidebar:
             sequence = load_physionet_pilot(PILOT_CSV, participant, policy)
         except (OSError, ValueError, KeyError) as error:
             st.error(f"Could not load the recorded pilot: {error}")
+            st.stop()
+
+    elif source_mode == "Limb Lab v4: Text commands":
+        st.caption("Arabic, English, or Vietnamese. Separate steps with «ثم», “then”, or “rồi”.")
+        text = st.text_area(
+            "Movement commands",
+            value="ارفع الذراع اليمنى ببطء ثم اقبض اليد اليمنى ثم افتح القبضة",
+            max_chars=400,
+        )
+        try:
+            sequence = parse_text_sequence(text)
+        except ValueError as error:
+            st.error(str(error))
+            st.stop()
+
+    elif source_mode == "Limb Lab v4: Joint positions":
+        side = st.radio("Select arm", ["Left", "Right", "Both"])
+        pitch = st.slider("Shoulder forward pitch (°)", -35, 115, 8)
+        roll = st.slider("Shoulder lateral roll (°)", -70, 35, 0)
+        elbow = st.slider("Elbow flexion (°)", 8, 120, 58)
+        wrist = st.slider("Wrist rotation (°)", -80, 95, 0)
+        curl = st.slider("Finger curl", 0.0, 1.0, 0.04, 0.01)
+        arm = ArmPose(
+            shoulder_pitch_deg=pitch, shoulder_roll_deg=roll, elbow_flex_deg=elbow,
+            forearm_roll_deg=wrist, finger_curl=(curl, curl, curl, curl, curl),
+        )
+        sides = ["left", "right"] if side == "Both" else [side.lower()]
+        initial_pose = replace(neutral_pose(), **dict.fromkeys(sides, arm))
+        sequence = SignalSequence(
+            "manual-pose", "Manual joint positions", "Static pose in the existing 3D model.",
+            "manual_pose", (SignalEvent(0, "HOLD"),),
+        )
+
+    elif source_mode == "Limb Lab v4: Five-class EEG replay":
+        try:
+            model = limb_lab_eeg(LIMB_LAB_EEG, LIMB_LAB_EEG.stat().st_mtime_ns)
+            case_index = st.selectbox(
+                "Recorded EEG window",
+                range(len(model.windows)),
+                format_func=lambda index: (
+                    f"R{model.windows[index].run:02d}/{model.windows[index].sample} · "
+                    f"{model.windows[index].cue}"
+                ),
+            )
+            window = model.windows[case_index]
+            recompute = st.checkbox(
+                "Recompute scores from the saved 64-channel EEG window",
+                disabled=window.raw_uv_i16le is None,
+            )
+            threshold = st.slider("EEG minimum score", 0.0, 1.0, model.rest_threshold, 0.005)
+            margin = st.slider("EEG minimum score separation", 0.0, 1.0, model.margin, 0.005)
+            scores = recompute_recorded_window(model, window) if recompute else window.scores
+            decision = decide(model, scores, threshold, margin)
+            sequence = make_eeg_sequence(model, window, decision)
+            expanded_eeg = (model, window, scores, decision, threshold, margin, recompute)
+        except (OSError, ValueError, TypeError, KeyError, ImportError) as error:
+            st.error(f"Could not evaluate the recorded window: {error}")
             st.stop()
 
     else:
@@ -153,7 +235,7 @@ gate_config = SafetyGateConfig(
     minimum_obstacle_distance_m=float(obstacle_limit),
 )
 try:
-    replay = replay_signal(sequence, fps=fps, gate_config=gate_config)
+    replay = replay_signal(sequence, fps=fps, gate_config=gate_config, initial_pose=initial_pose)
 except (ValueError, RuntimeError) as error:
     st.error(f"Replay could not be generated: {error}")
     st.stop()
@@ -168,6 +250,43 @@ if sequence.source_type == "recorded_eeg_predictions":
         """,
         unsafe_allow_html=True,
     )
+elif expanded_eeg is not None:
+    model, window, scores, decision, threshold, margin, recompute = expanded_eeg
+    st.info(
+        "Limb Lab v4 · offline five-class research on S008. The 3D rig models arms and hands. "
+        "Foot imagery remains a classification result and is rendered as hold."
+    )
+    columns = st.columns(4)
+    columns[0].metric("Recorded cue", window.cue)
+    columns[1].metric("Classifier output", decision.prediction)
+    columns[2].metric("EEG decision", decision.output)
+    columns[3].metric("Final 3D decision", replay.events[0].decision)
+    st.caption(
+        f"Score {decision.confidence:.1%} · separation {decision.separation:.1%} · "
+        f"{decision.reason} · " + ("Python recomputation" if recompute else "saved model scores")
+    )
+    st.caption(f"Requested pose: {replay.events[0].intent} · SafetyGate: {replay.events[0].reason}")
+    with st.expander("Scores, traces, and held-out results"):
+        st.bar_chart(pd.Series(scores, index=model.classes), y_label="Class score")
+        traces = pd.DataFrame(dict(zip(model.trace_channels, window.traces_uv, strict=True)))
+        traces.index = traces.index / 40.0
+        st.line_chart(traces, x_label="Seconds", y_label="µV")
+        result = summarize(model, threshold, margin)
+        st.write(
+            f"Archived top-class accuracy: {result['top_class_correct']} / {result['windows']}. "
+            f"False movement decisions during rest: {result['rest_false_motion']} / "
+            f"{result['rest_windows']}. Correct movement decisions: {result['movement_correct']} / "
+            f"{result['movement_windows']}."
+        )
+        st.caption(
+            "These figures evaluate the EEG threshold and separation rules. The 3D simulation "
+            "also applies the existing SafetyGate. Results represent an offline held-out run "
+            "comparison for one previously calibrated participant."
+        )
+
+elif sequence.source_type in {"manual_text", "manual_pose"}:
+    st.info("Operator-generated virtual motion. Use the 3D player to replay the result.")
+
 elif sequence.source_type == "synthetic_demo":
     st.markdown(
         """
