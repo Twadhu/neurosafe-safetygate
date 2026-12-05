@@ -1,4 +1,6 @@
-# System architecture
+# Original EEG command architecture
+
+For the current mobile-robot controller and simulated delivery loop, see [embodied control](embodied_control.md).
 
 ```mermaid
 flowchart LR
