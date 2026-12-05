@@ -88,7 +88,8 @@ with st.sidebar:
         "Choose the signal library",
         [
             "Built-in demonstrations", "Recorded PhysioNet pilot", "Upload my signal",
-            "Limb Lab v4: Text commands", "Limb Lab v4: Joint positions",
+            "Limb Lab v4: Text commands", "Limb Lab: Voice commands",
+            "Limb Lab v4: Joint positions",
             "Limb Lab v4: Five-class EEG replay",
         ],
         help="You can replay included sequences, offline EEG-derived predictions, or your own JSON/CSV events.",
@@ -144,6 +145,36 @@ with st.sidebar:
         )
         try:
             sequence = parse_text_sequence(text)
+        except ValueError as error:
+            st.error(str(error))
+            st.stop()
+
+    elif source_mode == "Limb Lab: Voice commands":
+        from neurosafe.robotics.speech import transcribe
+
+        st.caption("Research simulator. Review the locally transcribed command before replay.")
+        languages = {"English": "en", "Arabic": "ar", "Vietnamese": "vi"}
+        language = st.selectbox("Recording language", tuple(languages))
+        clip = st.audio_input("Voice command")
+        if st.button("Transcribe recording", disabled=clip is None):
+            st.session_state.pop("approved_voice_command", None)
+            try:
+                transcript = transcribe(clip.getvalue(), languages[language])
+            except (RuntimeError, ValueError) as error:
+                st.error(str(error))
+            else:
+                st.session_state["voice_transcript"] = transcript
+        with st.form("voice_review"):
+            confirmed = st.text_area("Review command", key="voice_transcript", max_chars=400)
+            replay_confirmed = st.form_submit_button("Replay approved command")
+        if replay_confirmed:
+            st.session_state["approved_voice_command"] = confirmed
+        approved = st.session_state.get("approved_voice_command")
+        if not approved:
+            st.info("Record a command or enter it in the review box, then approve replay.")
+            st.stop()
+        try:
+            sequence = parse_text_sequence(approved)
         except ValueError as error:
             st.error(str(error))
             st.stop()

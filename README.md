@@ -1,4 +1,8 @@
-# NeuroSafe SafetyGate
+# NeuroSafe Upper-Limb Interfaces
+
+This supplementary research branch preserves the virtual arms, voice and text commands, recorded EEG replay, and the historical consolidation evidence. See the [voice and EEG guide](docs/upper_limb_interfaces.md).
+
+## Core project background
 
 **NEXUS 2026 · Innovation & Application Track · Round 2**
 
