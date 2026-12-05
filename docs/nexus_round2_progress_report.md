@@ -196,7 +196,7 @@ The CSP plus shrinkage LDA comparison achieved 51.88% mean balanced accuracy on 
 
 ### 6.5 Engineering verification
 
-The existing PR #2 communication-board branch passed its CI run (69 tests; reported local coverage 89.24%). The existing PR #3 Robotics Studio branch passed its CI run (108 tests; reported local coverage 89.97%). These are separate branch runs and must not be added together. A new integrated branch is being assembled; its own CI result must be recorded before submission.
+The consolidated Round 2 branch passed GitHub Actions CI run #97: 118 tests passed, total coverage 90.62% (above the 85% requirement), Ruff lint, Python compileall, ROS package/world XML parsing and package build all passed. The earlier PR #2 and PR #3 CI runs also passed separately. These are software-verification results; they do not replace a graphical Gazebo demonstration, physical robot test or user study.
 
 ## 7. Testing, impact and user validation
 

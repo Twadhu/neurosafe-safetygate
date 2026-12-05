@@ -54,7 +54,7 @@ The primary evidence path uses public PhysioNet recordings and offline, particip
 - A separate 900-window steering/abstention experiment that measures false movement during rest and the cost in missed movement commands.
 - A Streamlit monitoring dashboard with safety overview, real-EEG metrics, threshold trade-offs, robot demonstration and downloadable trial audit.
 - ROS 2/Gazebo software integration with lidar fail-closed handling and a stale-prediction watchdog. A graphical run on a configured ROS 2 workstation is still required before claiming a verified end-to-end Gazebo demonstration.
-- Automated tests and GitHub Actions CI.
+- Automated tests and GitHub Actions CI. The consolidated NEXUS Round 2 branch passed CI run #97: 118 tests, 90.62% total coverage.
 
 ## Verified results: keep the protocols separate
 
