@@ -9,6 +9,8 @@ from .eeg_pipeline import (
     run_model_benchmark,
     train_subject_model,
 )
+from .embodied.experiment import benchmark as benchmark_embodied
+from .embodied.world import SCENES
 from .hand_selection import run_bciciv2a_hand_selection
 from .hand_simulator import run_hand_demo
 from .milimbeeg_dataset import run_milimbeeg_hand_evaluation
@@ -52,6 +54,11 @@ def main() -> None:
 
     robot = subparsers.add_parser("robot-demo", help="Run the deterministic 2D robot demo")
     robot.add_argument("--output", default="artifacts/robot_demo.csv")
+
+    embodied = subparsers.add_parser("embodied", help="Compare embodied delivery controllers")
+    embodied.add_argument("--scene", choices=SCENES, action="append")
+    embodied.add_argument("--seed", type=int, action="append")
+    embodied.add_argument("--output", type=Path, help="Write the JSON report to this file")
 
     hand = subparsers.add_parser(
         "hand-demo",
@@ -123,6 +130,13 @@ def main() -> None:
         records = run_robot_demo(args.output)
         print(json.dumps([record.__dict__ for record in records], indent=2))
         print(f"Robot path: {Path(args.output).resolve()}")
+    elif args.command == "embodied":
+        result = benchmark_embodied(tuple(args.scene or SCENES), tuple(args.seed or [42]))
+        output = json.dumps(result, indent=2)
+        if args.output:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(output + "\n", encoding="utf-8")
+        print(output)
     elif args.command == "hand-demo":
         records = run_hand_demo(args.output)
         print(json.dumps([record.__dict__ for record in records], indent=2))

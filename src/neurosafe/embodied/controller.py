@@ -1,0 +1,315 @@
+"""Short-horizon motion candidates, event-driven spiking selection and adaptive body model."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+from heapq import heappop, heappush
+from math import atan2, cos, exp, hypot, isfinite, pi, sin
+
+from ..models import Command, Decision, Prediction, RobotContext
+from ..safety_gate import SafetyGate, SafetyGateConfig
+from .world import DT, Observation, Point, Twist, segment_clearance, swept_clearance, wrap
+
+MODES = ("fixed", "adaptive-periodic", "adaptive-spiking")
+SKILLS = ("advance", "arc_left", "arc_right", "pivot_left", "pivot_right", "wait")
+SAFE_MARGIN = 0.27
+BUFFER_MARGIN = 0.41
+FRESHNESS_S = 0.31
+HORIZON_S = 0.65
+MARKERS = ((1.55, 0.9), (3.7, 0.9), (1.55, -0.9), (3.7, -0.9))
+
+
+def limit(value: float, lower: float, upper: float) -> float:
+    return min(upper, max(lower, value))
+
+
+def plan_route(observation: Observation, destination: Point) -> tuple[Point, ...]:
+    """Find a short route through visible free corridors around the known detections."""
+
+    nodes = (observation.pose.point, destination, *MARKERS)
+    frontier = [(0.0, (0,))]
+    visited: set[int] = set()
+    while frontier:
+        cost, route = heappop(frontier)
+        current = route[-1]
+        if current in visited:
+            continue
+        if current == 1:
+            return tuple(nodes[index] for index in route[1:])
+        visited.add(current)
+        for index, target in enumerate(nodes):
+            if index in visited:
+                continue
+            origin = nodes[current]
+            if segment_clearance(origin, target, observation.obstacles) >= BUFFER_MARGIN:
+                length = hypot(target[0] - origin[0], target[1] - origin[1])
+                heappush(frontier, (cost + length, (*route, index)))
+    return ()
+
+
+class BodyModel:
+    """Estimate forward and turn gains from authorised commands and independent body feedback."""
+
+    def __init__(self) -> None:
+        self.forward = 1.0
+        self.turn = 1.0
+        self.updates = 0
+
+    def observe(
+        self, prior: Observation, current: Observation, motion: Twist, *, adapt: bool
+    ) -> Feedback | None:
+        dt = current.timestamp - prior.timestamp
+        if not 0.01 <= dt <= DT * 1.25:
+            return None
+        pose, actual = prior.pose, current.pose
+        forward = (
+            (actual.x - pose.x) * cos(pose.heading) + (actual.y - pose.y) * sin(pose.heading)
+        ) / dt
+        rotation = wrap(actual.heading - pose.heading) / dt
+        feedback = Feedback(
+            self.forward * motion.forward, forward, self.turn * motion.turn, rotation
+        )
+        for attribute, command, measured, threshold in (
+            ("forward", motion.forward, forward, 0.15),
+            ("turn", motion.turn, rotation, 0.20),
+        ):
+            if adapt and abs(command) >= threshold:
+                previous = getattr(self, attribute)
+                residual = measured - previous * command
+                corrected = previous + 0.14 * residual * command / (0.04 + command**2)
+                setattr(self, attribute, limit(corrected, 0.40, 1.35))
+                self.updates += 1
+        return feedback
+
+    def compensate(self, motion: Twist) -> Twist:
+        return Twist(
+            limit(motion.forward / self.forward, 0.0, 0.68),
+            limit(motion.turn / self.turn, -1.85, 1.85),
+        )
+
+
+class SpikeSelector:
+    """Quantised polarities trigger leaky integrate-and-fire updates with lateral inhibition."""
+
+    def __init__(self) -> None:
+        self.potential = dict.fromkeys(SKILLS, 0.0)
+        self.encoded: dict[str, int] = {}
+        self.last_time = -1.0
+        self.selected = "wait"
+        self.events = 0
+        self.spikes = 0
+        self.updates = 0
+
+    def select(self, scores: dict[str, float], now: float) -> str:
+        current = {skill: round(12 * score) for skill, score in scores.items()}
+        changes = [skill for skill in scores if self.encoded.get(skill) != current[skill]]
+        removed = self.encoded.keys() - current.keys()
+        for skill in removed:
+            self.potential[skill] = 0.0
+        due = now - self.last_time >= 0.29
+        if not changes and not removed and not due:
+            return self.selected
+        self.updates += 1
+        self.events += len(changes) + len(removed) + int(due)
+        decay = exp(-(now - self.last_time) / 0.20)
+        self.last_time = now
+        self.encoded = current
+        fired: dict[str, float] = {}
+        for skill, score in scores.items():
+            self.potential[skill] = decay * self.potential[skill] + 0.95 * score
+            if self.potential[skill] >= 0.72:
+                fired[skill] = self.potential[skill]
+                self.potential[skill] -= 0.72
+        self.spikes += len(fired)
+        if fired:
+            self.selected = max(fired, key=lambda skill: fired[skill] + scores[skill])
+            for skill in scores.keys() - {self.selected}:
+                self.potential[skill] *= 0.45
+        elif self.selected not in scores or scores[self.selected] + 0.22 < max(scores.values()):
+            self.selected = "wait"
+        return self.selected
+
+    def reset(self) -> None:
+        """Clear pending activity after an interlock, preserving cumulative telemetry."""
+
+        self.potential = dict.fromkeys(SKILLS, 0.0)
+        self.encoded.clear()
+        self.selected = "wait"
+        self.last_time = -1.0
+
+
+@dataclass(frozen=True)
+class Action:
+    skill: str
+    motion: Twist
+    decision: Decision
+    reason: str
+    target: Point | None = None
+    scores: dict[str, float] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Feedback:
+    predicted_forward: float
+    measured_forward: float
+    predicted_turn: float
+    measured_turn: float
+
+
+class MotorController:
+    def __init__(self, mode: str) -> None:
+        if mode not in MODES:
+            raise ValueError(f"Unknown mode: {mode}")
+        self.mode = mode
+        self.models = {"base": BodyModel()}
+        self.zone = "base"
+        self.network = SpikeSelector()
+        self.gate = SafetyGate(SafetyGateConfig(minimum_obstacle_distance_m=SAFE_MARGIN))
+        self.route: tuple[Point, ...] = ()
+        self._map: tuple = ()
+        self._destination: Point | None = None
+        self._prior: Observation | None = None
+        self._applied = Twist()
+        self.periodic_evaluations = 0
+        self.feedback: Feedback | None = None
+
+    @property
+    def model(self) -> BodyModel:
+        return self.models[self.zone]
+
+    def guard(self, observation: Observation | None, now: float, decision: Action) -> Action:
+        valid = (
+            observation is not None
+            and all(
+                isfinite(value)
+                for value in (
+                    observation.timestamp,
+                    observation.pose.x,
+                    observation.pose.y,
+                    observation.pose.heading,
+                )
+            )
+            and all(
+                all(isfinite(value) for value in (item.x, item.y, item.radius)) and item.radius >= 0
+                for item in observation.obstacles
+            )
+        )
+        fresh = valid and 0 <= now - observation.timestamp <= FRESHNESS_S
+        valid_motion = all(
+            isfinite(value)
+            for value in (
+                decision.motion.forward,
+                decision.motion.turn,
+            )
+        )
+        moving = decision.motion != Twist()
+        command = Command.FORWARD if moving else Command.STOP
+        clearance = (
+            swept_clearance(observation.pose, decision.motion, HORIZON_S, observation.obstacles)
+            if fresh and moving and valid_motion
+            else None
+        )
+        result = self.gate.evaluate(
+            Prediction(command, {command: 1.0} if valid_motion else {}, now),
+            RobotContext(
+                obstacle_distance_m=clearance,
+                emergency_stop=observation is not None and observation.emergency_stop,
+                communication_ok=fresh,
+                now=now,
+            ),
+        )
+        if result.decision == Decision.SAFE_STOP:
+            return replace(
+                decision,
+                motion=Twist(),
+                decision=Decision.SAFE_STOP,
+                reason=", ".join(result.reasons),
+            )
+        if clearance is not None and clearance < BUFFER_MARGIN:
+            return replace(
+                decision,
+                motion=decision.motion.scaled(self.gate.config.restricted_speed_scale),
+                decision=Decision.RESTRICT,
+                reason="reduced speed near clearance boundary",
+            )
+        return decision
+
+    def step(self, observation: Observation | None, goal: Point, now: float) -> Action:
+        self.feedback = None
+        standby = Action("wait", Twist(), Decision.EXECUTE, "waiting for a usable action")
+        permit = self.guard(observation, now, standby)
+        if permit.decision == Decision.SAFE_STOP:
+            self._prior = None
+            self._applied = Twist()
+            self.network.reset()
+            return permit
+        assert observation is not None
+        if observation.floor_zone != self.zone:
+            self.zone = observation.floor_zone
+            if self.zone not in self.models:
+                self.models[self.zone] = BodyModel()
+            self._prior = None
+        if self._prior is not None and observation.timestamp > self._prior.timestamp:
+            self.feedback = self.model.observe(
+                self._prior, observation, self._applied, adapt=self.mode != "fixed"
+            )
+        pose = observation.pose
+        if hypot(goal[0] - pose.x, goal[1] - pose.y) <= 0.14:
+            return self._remember(observation, replace(standby, reason="destination reached"))
+        if observation.obstacles != self._map or self._destination != goal or not self.route:
+            self.route = plan_route(observation, goal)
+            self._map = observation.obstacles
+            self._destination = goal
+        while (
+            len(self.route) > 1
+            and hypot(self.route[0][0] - pose.x, self.route[0][1] - pose.y) < 0.23
+        ):
+            self.route = self.route[1:]
+        if not self.route:
+            self.network.reset()
+            return self._remember(
+                observation, replace(standby, decision=Decision.SAFE_STOP, reason="no clear route")
+            )
+        target = self.route[0]
+        scores, motions = self._candidates(observation, target)
+        if self.mode == "adaptive-spiking":
+            skill = self.network.select(scores, now)
+        else:
+            self.periodic_evaluations += 1
+            skill = max(scores, key=scores.get)
+        proposed = Action(
+            skill, motions[skill], Decision.EXECUTE, f"selected {skill}", target, scores
+        )
+        return self._remember(observation, self.guard(observation, now, proposed))
+
+    def _remember(self, observation: Observation, output: Action) -> Action:
+        self._prior = observation
+        self._applied = output.motion
+        return output
+
+    def _candidates(
+        self, observation: Observation, target: Point
+    ) -> tuple[dict[str, float], dict[str, Twist]]:
+        pose = observation.pose
+        distance = hypot(target[0] - pose.x, target[1] - pose.y)
+        angle = wrap(atan2(target[1] - pose.y, target[0] - pose.x) - pose.heading)
+        velocity = min(0.44, 1.25 * distance)
+        shaped_turn = min(1.25, 2.8 * abs(angle))
+        options = (
+            ("advance", Twist(velocity, limit(2.2 * angle, -0.58, 0.58)), 0.91 - abs(angle)),
+            ("arc_left", Twist(velocity * 0.60, shaped_turn), 0.79 - abs(angle - 0.64)),
+            ("arc_right", Twist(velocity * 0.60, -shaped_turn), 0.79 - abs(angle + 0.64)),
+            ("pivot_left", Twist(0.0, shaped_turn), 0.91 * limit(angle, 0.0, pi) / 1.3),
+            ("pivot_right", Twist(0.0, -shaped_turn), 0.91 * limit(-angle, 0.0, pi) / 1.3),
+        )
+        scores = {"wait": 0.10}
+        motions = {"wait": Twist()}
+        for skill, nominal, drive in options:
+            if drive <= 0.10:
+                continue
+            motion = self.model.compensate(nominal)
+            clearance = swept_clearance(pose, motion, HORIZON_S, observation.obstacles)
+            if clearance >= SAFE_MARGIN:
+                scores[skill] = limit(drive - (0.13 if clearance < BUFFER_MARGIN else 0), 0.11, 1)
+                motions[skill] = motion
+        return scores, motions

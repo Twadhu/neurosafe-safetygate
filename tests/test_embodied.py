@@ -1,0 +1,201 @@
+from __future__ import annotations
+
+import csv
+import json
+import sys
+from dataclasses import replace
+from math import pi
+from pathlib import Path
+
+import pytest
+
+from neurosafe.cli import main
+from neurosafe.embodied.controller import (
+    MODES,
+    Action,
+    BodyModel,
+    MotorController,
+    SpikeSelector,
+    plan_route,
+)
+from neurosafe.embodied.experiment import MAX_TICKS, Mission, benchmark
+from neurosafe.embodied.world import (
+    BARRIER,
+    DESTINATION,
+    DT,
+    SCENES,
+    Observation,
+    Pose,
+    Twist,
+    World,
+    segment_clearance,
+    swept_clearance,
+    wrap,
+)
+from neurosafe.models import Decision
+from neurosafe.robot_simulator import CircleObstacle
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("scene", SCENES)
+def test_deliveries_finish_with_independent_gate(scene, mode):
+    mission = Mission(scene, mode, seed=42)
+    while not mission.finished:
+        mission.step()
+    results = mission.summary()
+    assert results["reached_goal"]
+    assert results["collisions"] == results["samples_inside_margin"] == 0
+    assert results["goal_error_m"] < 0.16
+    assert bool(results["safe_stop_ticks"]) == SCENES[scene].outage
+    assert bool(results["spikes"]) == (mode == "adaptive-spiking")
+    assert bool(results["periodic_selections"]) == (mode != "adaptive-spiking")
+    assert bool(results["model_parameter_updates"]) == (mode != "fixed")
+    assert bool(results["minimum_clearance_m"]) == SCENES[scene].obstacle
+    trace = list(csv.DictReader(mission.csv().splitlines()))
+    assert len(trace) == mission.world.tick
+    assert trace[-1]["measured_forward_mps"] != ""
+
+
+def test_seeded_comparison_and_contexts():
+    options = (("surface-change",), (42,))
+    results = benchmark(*options)
+    assert results == benchmark(*options)
+    fixed, periodic, spiking = results["runs"]
+    assert spiking["time_s"] < fixed["time_s"]
+    assert 0 < spiking["neural_updates"] < periodic["periodic_selections"]
+    mission = Mission("surface-change", "adaptive-spiking")
+    while not mission.finished:
+        mission.step()
+    assert 0.4 < mission.controller.models["marked"].forward < 0.9
+    assert mission.controller.models["base"].forward == pytest.approx(1, abs=0.08)
+    assert {row.floor_zone for row in mission.history} == {"base", "marked"}
+
+
+def test_live_disconnection_and_independent_stop():
+    mission = Mission("delivery", "adaptive-spiking")
+    mission.step()
+    assert mission.action.motion.forward > 0
+    mission.step(emergency_stop=True, sensor_cut=True)
+    assert mission.action.decision == Decision.SAFE_STOP
+    assert mission.action.motion == Twist()
+    assert "emergency_stop_active" in mission.action.reason
+    for _ in range(6):
+        mission.step(sensor_cut=True)
+    assert mission.history[-1].forward_mps == 0
+    assert "communication_failure" in mission.action.reason
+    mission.step(block_route=True, slippery=True)
+    assert mission.obstacles == (BARRIER,)
+    assert mission.latest is not None and mission.latest.timestamp > 0
+
+
+def test_stale_invalid_and_future_observations_stop():
+    controller = MotorController("adaptive-periodic")
+    seen = Observation(0.0, Pose(0, 0, 0), ())
+    assert controller.step(None, DESTINATION, 0).decision == Decision.SAFE_STOP
+    assert controller.step(seen, DESTINATION, 3).decision == Decision.SAFE_STOP
+    assert controller.step(seen, DESTINATION, -1).decision == Decision.SAFE_STOP
+    invalid = replace(seen, pose=Pose(float("nan"), 0, 0))
+    assert controller.step(invalid, DESTINATION, 0).decision == Decision.SAFE_STOP
+    corrupt_range = replace(seen, obstacles=(CircleObstacle(1, 0, float("nan")),))
+    assert controller.step(corrupt_range, DESTINATION, 0).decision == Decision.SAFE_STOP
+    corrupt_motion = Action("advance", Twist(float("inf")), Decision.EXECUTE, "requested")
+    assert controller.guard(seen, 0, corrupt_motion).decision == Decision.SAFE_STOP
+
+
+def test_hard_clearance_takes_precedence_and_approach_restricts():
+    controller = MotorController("fixed")
+    action = Action("advance", Twist(0.4), Decision.EXECUTE, "requested")
+    initial = Observation(0, Pose(0, 0, 0), (CircleObstacle(0.55, 0, 0.1),))
+    stopped = controller.guard(initial, 0, action)
+    assert stopped.decision == Decision.SAFE_STOP
+    assert stopped.motion == Twist()
+    approach = replace(initial, obstacles=(CircleObstacle(0.88, 0, 0.1),))
+    limited = controller.guard(approach, 0, action)
+    assert limited.decision == Decision.RESTRICT
+    assert 0 < limited.motion.forward < action.motion.forward
+    assert limit_margin(limited.motion, approach) >= 0.27
+
+
+def limit_margin(motion, approach):
+    return swept_clearance(approach.pose, motion, 0.65, approach.obstacles)
+
+
+def test_route_planner_respects_observed_blockage():
+    initial = Observation(0, Pose(0, 0, 0), (BARRIER,))
+    path = plan_route(initial, DESTINATION)
+    assert len(path) > 1
+    assert path[-1] == DESTINATION
+    blocked = replace(initial, obstacles=(CircleObstacle(0.1, 0, 1),))
+    assert not plan_route(blocked, DESTINATION)
+    action = MotorController("adaptive-spiking").step(blocked, DESTINATION, 0)
+    assert action.decision == Decision.SAFE_STOP
+    assert action.reason == "no clear route"
+
+
+def test_body_feedback_is_based_on_applied_motion():
+    model = BodyModel()
+    first = Observation(0, Pose(0, 0, 0), ())
+    second = replace(first, pose=Pose(0.022, 0, 0.04), timestamp=DT)
+    applied = Twist(0.4, 0.7)
+    feedback = model.observe(first, second, applied, adapt=True)
+    assert feedback.predicted_turn == pytest.approx(0.7)
+    assert feedback.measured_turn == pytest.approx(0.4)
+    assert 0.4 < model.turn < 1
+    assert 0.4 < model.forward < 1
+    assert model.updates == 2
+    assert model.observe(first, first, applied, adapt=True) is None
+    assert model.observe(first, replace(second, timestamp=0.5), applied, adapt=True) is None
+
+
+def test_spiking_leaks_inhibits_and_rejects_removed_action():
+    network = SpikeSelector()
+    assert network.select({"advance": 0.95, "wait": 0.10}, 0) == "advance"
+    assert network.spikes > 0
+    assert network.select({"advance": 0.95, "wait": 0.10}, 0.1) == "advance"
+    assert network.updates == 1
+    assert network.select({"wait": 0.1}, 0.2) == "wait"
+    previous = network.spikes
+    network.reset()
+    assert network.spikes == previous and not network.encoded
+
+
+def test_geometry_validation_and_timeout():
+    with pytest.raises(ValueError, match="Unknown mode"):
+        MotorController("other")
+    with pytest.raises(ValueError, match="Unknown scene"):
+        Mission("other", "fixed")
+    with pytest.raises(ValueError, match="finite"):
+        Mission("delivery", "fixed", goal=(float("nan"), 0))
+    assert wrap(3 * pi) == pytest.approx(pi)
+    assert Pose(0, 0, 0).advance(Twist(1, pi), 1).y == pytest.approx(2 / pi)
+    assert segment_clearance((0, 0), (0, 0), (BARRIER,)) > 2
+    world = World(SCENES["delivery"], 0)
+    world.advance(Twist(0.5), (CircleObstacle(0, 0, 0.4),), False)
+    assert world.collisions == 1
+    mission = Mission("delivery", "fixed")
+    mission.world.tick = MAX_TICKS - 1
+    mission.step(sensor_cut=True)
+    assert mission.finished
+    mission.step()
+    assert len(mission.history) == 1
+
+
+def test_cli_exports_benchmark(tmp_path: Path, monkeypatch, capsys):
+    out = tmp_path / "run" / "results.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "neurosafe",
+            "embodied",
+            "--scene",
+            "delivery",
+            "--seed",
+            "42",
+            "--output",
+            str(out),
+        ],
+    )
+    main()
+    assert len(json.loads(capsys.readouterr().out)["runs"]) == 3
+    assert json.loads(out.read_text())["source"] == "synthetic simulation"
