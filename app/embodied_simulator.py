@@ -110,6 +110,7 @@ def arena(mission: Mission, surface_enabled: bool) -> go.Figure:
     )
     fig.update_layout(
         template="plotly_dark",
+        font={"color": "#d6e4f1"},
         height=405,
         margin={"l": 36, "r": 15, "t": 20, "b": 60},
         paper_bgcolor="#101b26",
@@ -189,9 +190,12 @@ def live_panel() -> None:
             st.rerun()
     stats = mission.summary()
     decision = mission.action
-    status = (
-        "Delivered" if mission.reached_goal else ("Ended" if mission.finished else "In progress")
-    )
+    if mission.reached_goal:
+        status = "Delivered"
+    elif mission.finished:
+        status = "Ended"
+    else:
+        status = "Running" if st.session_state.running else "Paused"
     st.subheader(f"{SCENE_LABELS[mission.scene_name]} · {MODE_LABELS[mission.controller.mode]}")
     metrics = st.columns(4)
     metrics[0].metric("Mission", status if mission.history else "Ready")
@@ -199,7 +203,7 @@ def live_panel() -> None:
     metrics[2].metric("Goal distance", f"{stats['goal_error_m']:.2f} m")
     metrics[3].metric("Contacts", stats["collisions"])
     map_col, control_col = st.columns([2, 1])
-    map_col.plotly_chart(arena(mission, slip), use_container_width=True)
+    map_col.plotly_chart(arena(mission, slip), use_container_width=True, theme=None)
     with control_col:
         st.subheader("SafetyGate decision")
         st.markdown(f"**{decision.decision.value}** · {decision.skill.replace('_', ' ')}")
