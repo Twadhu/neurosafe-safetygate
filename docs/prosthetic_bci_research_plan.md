@@ -1,3 +1,5 @@
+> **NEXUS 2026 scope note (5 December 2026):** The registered contest project remains the confidence-aware SafetyGate for an assistive mobile robot. This document describes a supplementary research direction. It is not the primary NEXUS Round 2 scope and must not replace the registered project unless the organizer has given written approval for a major scope change.
+
 # NeuroSafe: Hands-First Hybrid EEG Prosthesis Research Plan
 
 ## 1. Approved project decisions

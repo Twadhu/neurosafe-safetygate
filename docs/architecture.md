@@ -1,61 +1,41 @@
-# System architecture
+# NeuroSafe SafetyGate: NEXUS system architecture
 
-The simulator pipeline is:
+## Registered project scope
 
-1. A built-in, recorded, or user-imported signal is selected.
-2. Signal ingestion validates intent names, timestamps, confidence values, and event order.
-3. The replay engine converts each event into a command prediction and safety context.
-4. SafetyGate checks confidence, uncertainty, obstacles, stale data, communication, and
-   emergency-stop conditions before a requested movement is permitted.
-5. The joint controller maps permitted intents to bounded shoulder, elbow, wrist, palm,
-   thumb, and finger targets.
-6. The trajectory interpolator produces deterministic intermediate poses.
-7. Forward kinematics calculates the 3D geometry for both arms and hands.
-8. The visualization layer renders the motion and provides a replay timeline.
-9. Event decisions and joint telemetry can be inspected and exported.
+The NEXUS 2026 project is a confidence-aware safety layer for an EEG-commanded assistive **mobile robot**. The primary demonstrator is the differential-drive mobile-robot simulation and its ROS 2/Gazebo software integration. The upper-limb Robotics Studio and manual communication board are supplementary prototypes and are not substituted for the registered mobile-robot scope.
 
-## Robotics Studio
+## Primary end-to-end flow
 
-The primary interactive workspace is app/robotic_simulator.py. It is a software-only digital
-twin for two articulated upper limbs. Users can choose a built-in demonstration, replay one
-participant from the committed offline PhysioNet pilot, or import a JSON/CSV event sequence.
+1. **EEG data source:** public PhysioNet EEGMMIDB recordings, used offline.
+2. **Preprocessing and feature extraction:** the documented pilot uses band-pass filtering and channel-wise log-variance features.
+3. **Classifier:** produces candidate REST, LEFT_FIST or RIGHT_FIST labels and scores.
+4. **Safety context:** obstacle distance, command age, communication state, probability validity and emergency-stop state.
+5. **SafetyGate:** emits EXECUTE, RESTRICT or SAFE_STOP.
+6. **Robot command adapter:** maps approved outputs to differential-drive steering commands.
+7. **Demonstrator:** deterministic Python simulator and a ROS 2/Gazebo replay path.
+8. **Audit:** event decisions, confidence, reasons, command output and trial-level CSV/JSON records.
 
 ## Safety decision policy
 
-| Decision | Condition | Simulated behaviour |
+| Decision | Rule | Simulated result |
 |---|---|---|
-| EXECUTE | Confidence passes the execute threshold and hard checks pass | Normal target trajectory |
-| RESTRICT | Confidence is between the restrict and execute thresholds | Slower target trajectory |
-| SAFE_STOP | Low confidence, high uncertainty, obstacle override, invalid or stale input, or emergency stop | Hold the last safe pose |
+| EXECUTE | Confidence meets the execute threshold and all hard checks pass | Pass the requested command |
+| RESTRICT | Confidence is between the restrict and execute thresholds | Pass the command at reduced speed |
+| SAFE_STOP | Low confidence, excessive uncertainty, obstacle too close, stale command, invalid probabilities, communication failure or emergency stop | Publish/retain STOP and hold a safe state |
 
-The SafetyGate is a research software layer, not a certified safety controller.
+The default research configuration uses execute threshold 0.80, restrict threshold 0.60, maximum normalized entropy 0.95, a 500 ms command timeout, a 0.35 m minimum obstacle distance and a restricted speed scale of 0.35. These are experimental software parameters, not certified safety limits.
 
-## Kinematic model
+## Existing software modules
 
-Each arm has shoulder pitch, yaw, and roll, elbow flexion, forearm roll, and wrist pitch/yaw.
-The hand contains four finger-flexion channels and a thumb channel with opposition. The
-simulator supports bilateral reach, elbow and wrist gestures, open/close, pinch, thumb
-opposition, and individual finger-flex demonstrations.
+- `src/neurosafe/safety_gate.py`: decision policy and hard safety overrides.
+- `src/neurosafe/eeg_pipeline.py`: public EEG preprocessing and classifier workflow.
+- `src/neurosafe/selective.py`: confidence/rejection and risk-coverage analysis.
+- `src/neurosafe/robot_simulator.py`: deterministic differential-drive simulation.
+- `ros2_ws/src/neurosafe_ros`: ROS 2 replay and SafetyGate nodes.
+- `app/dashboard.py`: monitoring dashboard and experiment views.
+- `app/robotic_simulator.py`: supplementary upper-limb digital twin.
+- `app/pages/1_Assistive_Communication.py`: supplementary manual communication board.
 
-The kinematic model is deterministic and bounded for repeatable tests. It is a visual
-skeleton model, not a validated biomechanical model or a physical robot.
+## Verification boundaries
 
-## Signal provenance
-
-- Built-in sequences are deterministic examples authored to exercise the simulator.
-- The PhysioNet adapter replays offline prediction rows from the existing pilot report.
-  Those rows are not raw EEG waveform data and are not a live BCI stream.
-- User-imported JSON/CSV files represent timestamped intents. Their provenance must be
-  documented by the person importing them.
-
-Individual finger actions in the demonstration library are simulator commands. The current
-EEG experiments do not establish independent finger decoding. MILimbEEG supports rest,
-left-hand closing, and right-hand closing imagery for the existing hand-level benchmark.
-
-## Research and hardware boundary
-
-No physical actuator, microcontroller, EEG headset, or hardware interface is connected by
-Robotics Studio. The older ROS 2 and Gazebo differential-drive work remains preserved as
-separate software validation. A later physical prototype requires independent hardware
-safety, mechanical and electrical limits, risk analysis, supervised testing, and appropriate
-institutional approval.
+The repository contains executable software, test suites and offline model outputs. CI validates Python code, tests and selected ROS package/world files. The current evidence does not establish a live EEG stream, a physical mobile robot test, a clinical trial or compliance with a robot-safety standard. A graphical Gazebo acceptance run on the documented ROS 2 workstation remains to be captured as a demonstration artifact.
