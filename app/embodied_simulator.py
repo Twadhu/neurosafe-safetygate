@@ -151,14 +151,21 @@ if reset or "mission" not in st.session_state:
     st.session_state.mission = Mission(scene, mode, int(seed), goal)
     st.session_state.running = False
 mission = st.session_state.mission
+
+
+def toggle_run() -> None:
+    st.session_state.running = not st.session_state.running
+
+
 run_col, step_col, advance_col = st.columns(3)
-if run_col.button(
+run_col.button(
     "Pause" if st.session_state.running else "Run mission",
+    key="run_pause",
+    on_click=toggle_run,
     disabled=mission.finished,
     type="primary",
     use_container_width=True,
-):
-    st.session_state.running = not st.session_state.running
+)
 step_once = step_col.button(
     "Single step", disabled=mission.finished or st.session_state.running, use_container_width=True
 )
