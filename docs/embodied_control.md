@@ -30,6 +30,20 @@ uses a conventional processor; the term *neuromorphic* refers to the event-drive
 selection model. Candidate scores and safety checks still run every period. A reduction in
 selector updates does not measure full computation, power, or inference latency.
 
+## Safety policy stress testing
+
+The separate [Safety Intelligence Lab](safety_intelligence_lab.md) evaluates the same
+SafetyGate policy with controlled command-prediction and sensor faults. It adds an optional
+directional sensor context: local sensing can mark LEFT, RIGHT, or FORWARD as blocked, and the
+gate rejects a command that conflicts with that context even when its model confidence is high.
+This directional veto is exercised in the stress lab; the current delivery world still uses its
+existing swept-clearance check and does not claim a complete physical sensor map.
+
+The stress lab also includes deliberately overconfident wrong predictions. These expose a
+fundamental limitation: confidence alone cannot prove that an intent prediction is correct.
+The dashboard reports confidently wrong commands that remain accepted when no independent
+sensor evidence contradicts them. All injected prediction and fault rates are synthetic controls.
+
 ## Interactive demonstration
 
 - Start **Combined challenge** and inspect the planned route.
