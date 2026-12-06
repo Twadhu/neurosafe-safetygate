@@ -15,7 +15,10 @@ flowchart LR
 ```
 
 The prediction model never controls the robot directly. The SafetyGate receives both the
-model output and robot safety context. Hard safety constraints override confidence. An optional\nindependent blocked-directions list lets local sensors veto a requested direction even when the\nmodel is highly confident. The Safety Intelligence Lab stress-tests this context alongside\nconfidence, stale messages, communication loss, and emergency stops. Version 0.2
+model output and robot safety context. Hard safety constraints override confidence. An optional
+independent blocked-directions list lets local sensors veto a requested direction even when the
+model is highly confident. The Safety Intelligence Lab stress-tests this context alongside
+confidence, stale messages, communication loss, and emergency stops. Version 0.2
 also keeps scenario generation separate from evaluation, allowing every threshold to be tested on
 exactly the same predictions and obstacle conditions.
 
@@ -27,7 +30,13 @@ exactly the same predictions and obstacle conditions.
 | RESTRICT | Moderate confidence and all safety checks pass | Reduced-speed command |
 | SAFE_STOP | Low confidence, high uncertainty, obstacle, blocked requested direction, timeout, invalid data, or emergency stop | Stop |
 
-## Reproducible stress testing\n\nSee [Safety Intelligence Lab](safety_intelligence_lab.md) for seeded fault injection, threshold\nsweeps, risk-coverage analysis, trial-level exports, and the documented limitation that a\nconfidence-only model cannot detect every confidently wrong command.\n\n## Current boundaries
+## Reproducible stress testing
+
+See [Safety Intelligence Lab](safety_intelligence_lab.md) for seeded fault injection, threshold
+sweeps, risk-coverage analysis, trial-level exports, and the documented limitation that a
+confidence-only model cannot detect every confidently wrong command.
+
+## Current boundaries
 
 - The synthetic experiment validates software logic, not clinical safety.
 - The first EEG model is subject-specific and uses public offline data.
