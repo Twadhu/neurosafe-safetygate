@@ -9,6 +9,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from neurosafe.eeg_commands import TASKS, evaluate as evaluate_eeg, load_command_features
 from neurosafe.eeg_replay import replay_recorded_trials, summarize_recorded_replay
 from neurosafe.safety_gate import SafetyGateConfig
 from neurosafe.stress_lab import (
@@ -441,12 +442,6 @@ with eeg:
                     "Loading EDF recordings from PhysioNet, extracting EEG windows, "
                     "training participant-disjoint folds, and replaying SafetyGate..."
                 ):
-                    from neurosafe.eeg_commands import (
-                        TASKS,
-                        evaluate as evaluate_eeg,
-                        load_command_features,
-                    )
-
                     subject_ids = tuple(range(first_subject, last_subject + 1))
                     features, labels, groups, origins = load_command_features(
                         subject_ids,
@@ -490,7 +485,7 @@ with eeg:
                 )
             except RuntimeError as exc:
                 st.error(str(exc))
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 st.error(
                     "The recorded EEG experiment could not be completed. Check the internet "
                     "connection, PhysioNet availability, participant range, and installed EEG "
