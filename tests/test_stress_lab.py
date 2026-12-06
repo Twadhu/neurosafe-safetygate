@@ -1,9 +1,7 @@
-from dataclasses import replace
-
 import pytest
 
 from neurosafe.models import Command, Decision, Prediction, RobotContext
-from neurosafe.safety_gate import SafetyGate, SafetyGateConfig
+from neurosafe.safety_gate import SafetyGateConfig
 from neurosafe.stress_lab import (
     evaluate_stress_scenarios,
     generate_stress_scenarios,
