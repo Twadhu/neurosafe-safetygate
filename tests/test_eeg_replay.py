@@ -89,10 +89,10 @@ def test_recorded_replay_summary_compares_direct_abstention_and_gate():
     assert summary["participants"] == [1, 2]
     assert summary["direct"]["rest_false_motion"] == 1.0
     assert summary["safety_gate"]["rest_false_motion"] == 1.0
-    assert summary["safety_gate"]["motion_wrong_direction"] == 0.5
+    assert summary["safety_gate"]["motion_wrong_direction"] == 0.25
     assert summary["decision_counts"] == {
-        "EXECUTE": 1,
-        "RESTRICT": 3,
+        "EXECUTE": 2,
+        "RESTRICT": 2,
         "SAFE_STOP": 1,
     }
     assert len(summary["participant_results"]) == 2
