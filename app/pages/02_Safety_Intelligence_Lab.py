@@ -9,7 +9,8 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from neurosafe.eeg_commands import TASKS, evaluate as evaluate_eeg, load_command_features
+from neurosafe.eeg_commands import TASKS, load_command_features
+from neurosafe.eeg_commands import evaluate as evaluate_eeg
 from neurosafe.eeg_replay import replay_recorded_trials, summarize_recorded_replay
 from neurosafe.safety_gate import SafetyGateConfig
 from neurosafe.stress_lab import (
