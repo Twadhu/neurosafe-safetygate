@@ -192,6 +192,7 @@ def evaluate(x, y, groups, origins, task: Task, rest_limit):
                     **action_metrics(truth, actions),
                 }
             )
+        class_columns = {int(label): index for index, label in enumerate(model.classes_)}
         for position, source in enumerate(np.flatnonzero(test)):
             run, sample = origins[source]
             guess = raw[position]
@@ -204,6 +205,9 @@ def evaluate(x, y, groups, origins, task: Task, rest_limit):
                     "true_cue": task.cues[truth[position]],
                     "predicted_cue": task.cues[guess],
                     "top_score": float(probabilities[position, guess]),
+                    "rest_probability": float(probabilities[position, class_columns[0]]),
+                    "left_probability": float(probabilities[position, class_columns[1]]),
+                    "right_probability": float(probabilities[position, class_columns[2]]),
                     "threshold": threshold,
                     "hold_reason": (
                         "predicted_rest"
