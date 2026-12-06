@@ -206,8 +206,12 @@ def evaluate(x, y, groups, origins, task: Task, rest_limit):
                     "predicted_cue": task.cues[guess],
                     "top_score": float(probabilities[position, guess]),
                     "rest_probability": float(probabilities[position, class_columns[0]]),
-                    "left_probability": float(probabilities[position, class_columns[1]]),
-                    "right_probability": float(probabilities[position, class_columns[2]]),
+                    f"{task.replay[1].lower()}_probability": float(
+                        probabilities[position, class_columns[1]]
+                    ),
+                    f"{task.replay[2].lower()}_probability": float(
+                        probabilities[position, class_columns[2]]
+                    ),
                     "threshold": threshold,
                     "hold_reason": (
                         "predicted_rest"
