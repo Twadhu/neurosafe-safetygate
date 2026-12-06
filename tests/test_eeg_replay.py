@@ -47,6 +47,15 @@ def sample_trials():
         },
         {
             "participant": 2,
+            "true_cue": "REST",
+            "predicted_cue": "REST",
+            "rest_probability": 0.90,
+            "left_probability": 0.05,
+            "right_probability": 0.05,
+            "three_class_abstention": "HOLD",
+        },
+        {
+            "participant": 2,
             "true_cue": "RIGHT_FIST",
             "predicted_cue": "RIGHT_FIST",
             "rest_probability": 0.25,
@@ -66,7 +75,7 @@ def test_replay_uses_actual_safety_gate_decisions():
             maximum_entropy=0.99,
         ),
     )
-    assert len(replayed) == 5
+    assert len(replayed) == 6
     assert replayed[0]["direct_command"] == Command.LEFT.value
     assert replayed[0]["safety_decision"] == Decision.RESTRICT.value
     assert replayed[0]["safety_output"] == Command.LEFT.value
@@ -89,11 +98,11 @@ def test_recorded_replay_summary_compares_direct_abstention_and_gate():
     summary = summarize_recorded_replay(replayed)
     assert summary["trials"] == 5
     assert summary["participants"] == [1, 2]
-    assert summary["direct"]["rest_false_motion"] == 1.0
-    assert summary["safety_gate"]["rest_false_motion"] == 1.0
+    assert summary["direct"]["rest_false_motion"] == 0.5
+    assert summary["safety_gate"]["rest_false_motion"] == 0.5
     assert summary["safety_gate"]["motion_wrong_direction"] == 0.25
     assert summary["decision_counts"] == {
-        "EXECUTE": 2,
+        "EXECUTE": 3,
         "RESTRICT": 2,
         "SAFE_STOP": 1,
     }
