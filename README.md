@@ -31,15 +31,28 @@ app's page navigation to test the command-safety layer independently of the deli
 - Compare direct execution with gated execution, inspect the risk-coverage curve, and review
   failure categories and individual decisions.
 - Export trial-level CSV, threshold-sweep CSV, and a machine-readable JSON report.
+- Open **Recorded EEG replay** to download real PhysioNet EDF recordings, run participant-disjoint
+  motor-imagery decoding, and replay the resulting REST / LEFT / RIGHT probabilities through the
+  same SafetyGate.
 
 The lab adds an independent directional veto: if local robot sensors mark a direction as blocked,
 SafetyGate rejects a command in that direction even when the prediction confidence is high.
 It does not infer that a confidently wrong command is wrong when the independent context gives no
 contradictory evidence. The lab deliberately reports these residual failures.
 
-**Research boundary:** all command predictions and injected faults in this lab are synthetic.
-They are not live EEG, measured field-failure rates, or physical-robot results. The lab is designed
-to test the safety policy, expose its failure modes, and produce reproducible evidence.
+**Research boundary:** the fault-injection tab uses synthetic predictions and sensor faults.
+The Recorded EEG replay tab separately uses prerecorded, cue-aligned PhysioNet EEG signals. It is
+offline replay, not live or continuous intent decoding, and does not include synchronized robot
+obstacle telemetry or establish physical-robot safety.
+
+To enable the recorded EEG tab, install its optional dependencies:
+
+```bash
+python -m pip install -e ".[dashboard,eeg]"
+python -m streamlit run app/embodied_simulator.py
+```
+The first run downloads the selected participants' EDF files from PhysioNet into `.cache/mne/`;
+subsequent runs reuse the local cache.
 
 ## Reproduce the comparison
 
@@ -66,7 +79,7 @@ physical performance, CPU cost and energy use require separate measurements.
 | --- | --- |
 | Embodied mobile robot | [Simulator](app/embodied_simulator.py) and [design guide](docs/embodied_control.md) |
 | Confidence-aware command filtering | [SafetyGate](src/neurosafe/safety_gate.py), [Safety Intelligence Lab](app/pages/02_Safety_Intelligence_Lab.py), and the [evaluation protocol](docs/safety_intelligence_lab.md) |
-| Prerecorded EEG commands | [Offline EEG protocol](docs/eeg_command_benchmark.md) and [historical results](reports/) |
+| Recorded EEG replay | [EEG feature and decoding pipeline](src/neurosafe/eeg_commands.py), [SafetyGate replay adapter](src/neurosafe/eeg_replay.py), and the [offline EEG protocol](docs/eeg_command_benchmark.md) |
 | Existing mobile-robot replay bridge | [ROS 2 and Gazebo guide](docs/ros2_gazebo.md) |
 | Supplementary virtual arms | [Upper-limb research branch](https://github.com/Twadhu/neurosafe-safetygate/tree/research/upper-limb-interfaces) |
 

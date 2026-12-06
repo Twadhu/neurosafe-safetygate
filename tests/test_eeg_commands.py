@@ -109,6 +109,16 @@ def test_evaluate_and_command_line_exports(example, monkeypatch, tmp_path):
     with (tmp_path / "trials.csv").open(encoding="utf-8", newline="") as stream:
         rows = list(csv.DictReader(stream))
     assert len(rows) == 36
+    assert {"rest_probability", "forward_probability", "reverse_probability"} <= set(rows[0])
+    assert all(
+        np.isclose(
+            float(row["rest_probability"])
+            + float(row["forward_probability"])
+            + float(row["reverse_probability"]),
+            1.0,
+        )
+        for row in rows
+    )
     assert {row["three_class_abstention"] for row in rows} == {"HOLD", "FORWARD", "REVERSE"}
     assert {row["hold_reason"] for row in rows} == {"", "predicted_rest"}
 
