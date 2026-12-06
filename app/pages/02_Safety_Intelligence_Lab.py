@@ -377,6 +377,10 @@ with eeg:
         "Database, decode REST / imagined left fist / imagined right fist, and pass each real "
         "model probability vector through the same SafetyGate used by the synthetic lab."
     )
+    st.markdown(
+        "Dataset source: [PhysioNet EEG Motor Movement/Imagery Database v1.0.0]"
+        "(https://physionet.org/content/eegmmidb/1.0.0/)."
+    )
     st.info(
         "This is an offline replay, not live brain control. REST is a dataset cue mapped to HOLD, "
         "not proof that a participant consciously intended to stop. The recordings do not contain "
@@ -577,6 +581,11 @@ with eeg:
         )
         st.subheader("SafetyGate decision distribution")
         st.bar_chart(decision_frame, x="SafetyGate decision", y="Trials")
+        st.caption(
+            "EXECUTE can include a valid STOP output when the EEG model predicts REST. "
+            "Check the output command, not the decision label alone, to determine whether "
+            "the robot would move."
+        )
 
         st.subheader("Inspect one real EEG trial")
         selected_index = st.selectbox(
