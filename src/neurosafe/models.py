@@ -45,6 +45,7 @@ class RobotContext:
     emergency_stop: bool = False
     communication_ok: bool = True
     now: float = field(default_factory=time)
+    blocked_commands: tuple[Command, ...] = ()
 
 
 @dataclass(frozen=True)

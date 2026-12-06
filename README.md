@@ -20,6 +20,27 @@ disconnecting the pose and range sensors. The map shows the route and travelled 
 decision panel shows the gate's response, candidate scores, observed and predicted motion,
 and a downloadable step log.
 
+## Safety Intelligence Lab
+
+The Streamlit app also includes a second page, **Safety Intelligence Lab**. Open it from the
+app's page navigation to test the command-safety layer independently of the delivery controller.
+
+- Select a challenge profile or tune prediction accuracy, overconfident errors, obstacle events,
+  directional sensor conflicts, communication loss, stale commands, and emergency stops.
+- Replay one seeded set of synthetic trials against the real NeuroSafe SafetyGate implementation.
+- Compare direct execution with gated execution, inspect the risk-coverage curve, and review
+  failure categories and individual decisions.
+- Export trial-level CSV, threshold-sweep CSV, and a machine-readable JSON report.
+
+The lab adds an independent directional veto: if local robot sensors mark a direction as blocked,
+SafetyGate rejects a command in that direction even when the prediction confidence is high.
+It does not infer that a confidently wrong command is wrong when the independent context gives no
+contradictory evidence. The lab deliberately reports these residual failures.
+
+**Research boundary:** all command predictions and injected faults in this lab are synthetic.
+They are not live EEG, measured field-failure rates, or physical-robot results. The lab is designed
+to test the safety policy, expose its failure modes, and produce reproducible evidence.
+
 ## Reproduce the comparison
 
 ```bash
@@ -44,7 +65,7 @@ physical performance, CPU cost and energy use require separate measurements.
 | Area | Entry point |
 | --- | --- |
 | Embodied mobile robot | [Simulator](app/embodied_simulator.py) and [design guide](docs/embodied_control.md) |
-| Confidence-aware command filtering | [SafetyGate](src/neurosafe/safety_gate.py) and the [original architecture](docs/architecture.md) |
+| Confidence-aware command filtering | [SafetyGate](src/neurosafe/safety_gate.py), [Safety Intelligence Lab](app/pages/02_Safety_Intelligence_Lab.py), and the [evaluation protocol](docs/safety_intelligence_lab.md) |
 | Prerecorded EEG commands | [Offline EEG protocol](docs/eeg_command_benchmark.md) and [historical results](reports/) |
 | Existing mobile-robot replay bridge | [ROS 2 and Gazebo guide](docs/ros2_gazebo.md) |
 | Supplementary virtual arms | [Upper-limb research branch](https://github.com/Twadhu/neurosafe-safetygate/tree/research/upper-limb-interfaces) |

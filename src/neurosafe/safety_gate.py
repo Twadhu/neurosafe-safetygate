@@ -30,6 +30,10 @@ class SafetyGateConfig:
             raise ValueError("maximum_entropy must be between 0 and 1")
         if not 0 <= self.restricted_speed_scale <= 1:
             raise ValueError("restricted_speed_scale must be between 0 and 1")
+        if self.command_timeout_ms < 1:
+            raise ValueError("command_timeout_ms must be positive")
+        if self.minimum_obstacle_distance_m < 0:
+            raise ValueError("minimum_obstacle_distance_m cannot be negative")
 
 
 def normalized_entropy(probabilities: dict[Command, float]) -> float:
@@ -44,7 +48,8 @@ class SafetyGate:
     """Convert uncertain AI predictions into safe robot commands.
 
     Safety constraints always override model confidence. A STOP command is always
-    executable because it moves the system toward a safer state.
+    executable because it moves the system toward a safer state. Independent local
+    sensors may also veto a direction that is known to be blocked.
     """
 
     def __init__(self, config: SafetyGateConfig | None = None) -> None:
@@ -69,6 +74,11 @@ class SafetyGate:
             and context.obstacle_distance_m < self.config.minimum_obstacle_distance_m
         ):
             hard_stop_reasons.append("obstacle_too_close")
+        if (
+            prediction.command != Command.STOP
+            and prediction.command in context.blocked_commands
+        ):
+            hard_stop_reasons.append("command_conflicts_with_sensor_context")
 
         if hard_stop_reasons:
             return self._result(
