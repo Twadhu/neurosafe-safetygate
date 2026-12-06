@@ -5,6 +5,7 @@
 - Delivered: virtual delivery with live route obstruction, traction changes, sensor outage,
   and an independent emergency stop.
 - Delivered: matched fixed, periodic-adaptive, and spiking-adaptive comparisons plus step logs.
+- Delivered: the Safety Intelligence Lab with seeded fault injection, overconfident-error challenges, independent directional sensor vetoes, risk-coverage sweeps, and downloadable evidence.
 - Next validation: add layouts and sensor noise regimes beyond the seeded demonstration,
   and measure how selector activity relates to total CPU time and control latency.
 
