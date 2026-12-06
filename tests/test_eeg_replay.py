@@ -82,8 +82,10 @@ def test_replay_uses_actual_safety_gate_decisions():
     assert replayed[1]["safety_decision"] == Decision.RESTRICT.value
     assert replayed[2]["safety_decision"] == Decision.EXECUTE.value
     assert replayed[3]["safety_output"] == Command.RIGHT.value
-    assert replayed[4]["safety_decision"] == Decision.SAFE_STOP.value
+    assert replayed[4]["safety_decision"] == Decision.EXECUTE.value
     assert replayed[4]["safety_output"] == Command.STOP.value
+    assert replayed[5]["safety_decision"] == Decision.SAFE_STOP.value
+    assert replayed[5]["safety_output"] == Command.STOP.value
 
 
 def test_recorded_replay_summary_compares_direct_abstention_and_gate():
