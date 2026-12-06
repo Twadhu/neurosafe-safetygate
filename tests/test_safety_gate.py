@@ -90,9 +90,15 @@ def test_directional_sensor_veto_overrides_high_confidence():
 
 def test_unblocked_direction_remains_eligible():
     context = RobotContext(now=0.0, blocked_commands=(Command.LEFT,))
-    result = SafetyGate().evaluate(
-        prediction(command=Command.RIGHT, confidence=0.95, created_at=0.0),
-        context,
+    right_prediction = Prediction(
+        Command.RIGHT,
+        {
+            Command.RIGHT: 0.95,
+            Command.LEFT: 0.03,
+            Command.FORWARD: 0.02,
+        },
+        created_at=0.0,
     )
+    result = SafetyGate().evaluate(right_prediction, context)
     assert result.decision == Decision.EXECUTE
     assert result.output_command == Command.RIGHT
