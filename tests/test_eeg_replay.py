@@ -13,8 +13,8 @@ def sample_trials():
             "participant": 1,
             "true_cue": "REST",
             "predicted_cue": "LEFT_FIST",
-            "rest_probability": 0.70,
-            "left_probability": 0.20,
+            "rest_probability": 0.20,
+            "left_probability": 0.70,
             "right_probability": 0.10,
             "three_class_abstention": "HOLD",
         },
@@ -132,7 +132,6 @@ def test_summary_requires_rest_and_motion_trials():
     replayed = replay_recorded_trials(only_rest)
     with pytest.raises(ValueError, match="both REST and movement"):
         summarize_recorded_replay(replayed)
-
 
 
 def test_real_eeg_command_pipeline_outputs_can_be_replayed_by_safety_gate():
