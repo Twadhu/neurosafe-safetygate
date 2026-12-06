@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 from dataclasses import asdict, dataclass, replace
 from random import Random
 
@@ -37,6 +38,7 @@ class StressRecord:
     prediction_correct: bool
     confidence: float
     entropy: float
+    probabilities: str
     obstacle_distance_m: float | None
     communication_ok: bool
     emergency_stop: bool
@@ -218,6 +220,10 @@ def evaluate_stress_scenarios(
                 prediction_correct=not prediction_wrong,
                 confidence=round(scenario.prediction.confidence, 8),
                 entropy=round(normalized_entropy(scenario.prediction.probabilities), 8),
+                probabilities=json.dumps(
+                    {key.value: round(value, 8) for key, value in scenario.prediction.probabilities.items()},
+                    sort_keys=True,
+                ),
                 obstacle_distance_m=(
                     None
                     if scenario.obstacle_distance_m is None
@@ -281,19 +287,7 @@ def summarize_stress_records(
     confidences = [record.confidence for record in records]
     correctness = [record.prediction_correct for record in records]
     class_names = [command.value for command in MOVEMENT_COMMANDS]
-    probability_rows = []
-    # The generator's top-class confidence is sufficient for ECE. Brier is computed
-    # from the saved three-class distribution reconstructed from confidence and label.
-    for record in records:
-        remaining = 1.0 - record.confidence
-        other = [name for name in class_names if name != record.predicted_command]
-        probability_rows.append(
-            {
-                record.predicted_command: record.confidence,
-                other[0]: remaining / 2,
-                other[1]: remaining / 2,
-            }
-        )
+    probability_rows = [json.loads(record.probabilities) for record in records]
     labels = [record.true_command for record in records]
     decision_counts = {
         decision.value: sum(record.gate_decision == decision.value for record in records)
