@@ -478,6 +478,12 @@ with eeg:
                         },
                     }
                 st.success("Recorded EEG replay completed.")
+            except ImportError as exc:
+                st.error(
+                    "Recorded EEG support is optional. Install it with: "
+                    "python -m pip install -e '.[dashboard,eeg]'. "
+                    f"Details: {exc}"
+                )
             except RuntimeError as exc:
                 st.error(str(exc))
             except Exception as exc:
@@ -641,7 +647,7 @@ with eeg:
         )
 
 st.divider()
-st.subheader("Export reproducible evidence")
+st.subheader("Export synthetic stress-test evidence")
 export_cols = st.columns(3)
 export_cols[0].download_button(
     "Download trial-level CSV",
