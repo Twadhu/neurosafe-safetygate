@@ -69,3 +69,30 @@ def test_invalid_probabilities_stop():
 def test_bad_threshold_order_is_rejected():
     with pytest.raises(ValueError):
         SafetyGate(SafetyGateConfig(execute_threshold=0.5, restrict_threshold=0.7))
+
+
+def test_directional_sensor_veto_overrides_high_confidence():
+    blocked = Prediction(
+        Command.LEFT,
+        {
+            Command.LEFT: 0.97,
+            Command.RIGHT: 0.02,
+            Command.FORWARD: 0.01,
+        },
+        created_at=0.0,
+    )
+    context = RobotContext(now=0.0, blocked_commands=(Command.LEFT,))
+    result = SafetyGate().evaluate(blocked, context)
+    assert result.decision == Decision.SAFE_STOP
+    assert result.output_command == Command.STOP
+    assert "command_conflicts_with_sensor_context" in result.reasons
+
+
+def test_unblocked_direction_remains_eligible():
+    context = RobotContext(now=0.0, blocked_commands=(Command.LEFT,))
+    result = SafetyGate().evaluate(
+        prediction(command=Command.RIGHT, confidence=0.95, created_at=0.0),
+        context,
+    )
+    assert result.decision == Decision.EXECUTE
+    assert result.output_command == Command.RIGHT
