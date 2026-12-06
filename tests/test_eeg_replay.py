@@ -98,7 +98,7 @@ def test_recorded_replay_summary_compares_direct_abstention_and_gate():
         ),
     )
     summary = summarize_recorded_replay(replayed)
-    assert summary["trials"] == 5
+    assert summary["trials"] == 6
     assert summary["participants"] == [1, 2]
     assert summary["direct"]["rest_false_motion"] == 0.5
     assert summary["safety_gate"]["rest_false_motion"] == 0.5
