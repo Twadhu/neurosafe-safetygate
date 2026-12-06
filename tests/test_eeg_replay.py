@@ -1,5 +1,7 @@
+import numpy as np
 import pytest
 
+from neurosafe import eeg_commands
 from neurosafe.eeg_replay import replay_recorded_trials, summarize_recorded_replay
 from neurosafe.models import Command, Decision
 from neurosafe.safety_gate import SafetyGateConfig
@@ -130,3 +132,44 @@ def test_summary_requires_rest_and_motion_trials():
     replayed = replay_recorded_trials(only_rest)
     with pytest.raises(ValueError, match="both REST and movement"):
         summarize_recorded_replay(replayed)
+
+
+
+def test_real_eeg_command_pipeline_outputs_can_be_replayed_by_safety_gate():
+    pytest.importorskip("sklearn")
+    groups = np.repeat(np.arange(1, 7), 6)
+    labels = np.tile([0, 1, 2, 0, 1, 2], 6)
+    features = np.eye(3)[labels]
+    origins = [(4, index * 400) for index in range(len(labels))]
+
+    _, trials, _ = eeg_commands.evaluate(
+        features,
+        labels,
+        groups,
+        origins,
+        eeg_commands.TASKS["steering"],
+        rest_limit=0.10,
+    )
+    replayed = replay_recorded_trials(
+        trials,
+        SafetyGateConfig(
+            execute_threshold=0.80,
+            restrict_threshold=0.60,
+            maximum_entropy=0.95,
+        ),
+    )
+    summary = summarize_recorded_replay(replayed)
+
+    assert len(replayed) == 36
+    assert summary["trials"] == 36
+    assert summary["participants"] == [1, 2, 3, 4, 5, 6]
+    assert all(
+        abs(
+            float(row["rest_probability"])
+            + float(row["left_probability"])
+            + float(row["right_probability"])
+            - 1.0
+        )
+        < 1e-5
+        for row in replayed
+    )
