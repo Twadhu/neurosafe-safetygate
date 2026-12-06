@@ -1,6 +1,6 @@
 import pytest
 
-from neurosafe.models import Command, Decision, Prediction, RobotContext
+from neurosafe.models import Command, Decision
 from neurosafe.safety_gate import SafetyGateConfig
 from neurosafe.stress_lab import (
     evaluate_stress_scenarios,
