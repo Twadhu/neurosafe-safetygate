@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Connected the Safety Intelligence Lab's three-class recorded EEG export (REST / LEFT / RIGHT)
-  to the ROS 2 replay node and the 3D Gazebo robot.
+  to ROS 2, the event-driven spiking motor selector, the adaptive body model and the 3D Gazebo robot.
 - Added participant selection, probability validation, legacy two-class CSV compatibility,
   and an explicit STOP when an EEG replay ends.
 - Added an export for the exact SafetyGate configuration used by the recorded EEG experiment.
