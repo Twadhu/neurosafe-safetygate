@@ -7,6 +7,7 @@ import io
 import json
 from dataclasses import asdict, dataclass, fields, replace
 from math import hypot, isfinite
+from statistics import mean, median
 
 from ..models import Decision
 from .controller import MODES, SAFE_MARGIN, Action, MotorController
@@ -217,6 +218,8 @@ def plasticity_ablation(scenes: tuple[str, ...], seeds: tuple[int, ...]) -> dict
 
     if not scenes or not seeds:
         raise ValueError("scenes and seeds cannot be empty")
+    if len(set(scenes)) != len(scenes) or len(set(seeds)) != len(seeds):
+        raise ValueError("scenes and seeds must be unique")
     runs = []
     comparisons = []
     for scene in scenes:
@@ -249,6 +252,13 @@ def plasticity_ablation(scenes: tuple[str, ...], seeds: tuple[int, ...]) -> dict
                     "collision_delta": (
                         with_learning["collisions"] - without_learning["collisions"]
                     ),
+                    "safe_stop_delta": (
+                        with_learning["safe_stop_ticks"] - without_learning["safe_stop_ticks"]
+                    ),
+                    "margin_violation_delta": (
+                        with_learning["samples_inside_margin"]
+                        - without_learning["samples_inside_margin"]
+                    ),
                     "both_reached_goal": bool(
                         with_learning["reached_goal"] and without_learning["reached_goal"]
                     ),
@@ -263,4 +273,48 @@ def plasticity_ablation(scenes: tuple[str, ...], seeds: tuple[int, ...]) -> dict
         ),
         "runs": runs,
         "paired_comparisons": comparisons,
+        "aggregate": _aggregate_ablation(runs, comparisons),
+        "by_scene": {
+            scene: _aggregate_ablation(
+                [run for run in runs if run["scene"] == scene],
+                [pair for pair in comparisons if pair["scene"] == scene],
+            )
+            for scene in scenes
+        },
+    }
+
+
+def _aggregate_ablation(runs: list[dict], comparisons: list[dict]) -> dict:
+    """Summarize paired outcomes without treating failed missions as fast successes."""
+
+    successful_pairs = [pair for pair in comparisons if pair["both_reached_goal"]]
+    time_deltas = [pair["completion_time_delta_s"] for pair in successful_pairs]
+    conditions = {}
+    for enabled in (False, True):
+        group = [run for run in runs if run["plasticity_enabled"] == enabled]
+        completed = [run for run in group if run["reached_goal"]]
+        conditions["enabled" if enabled else "disabled"] = {
+            "missions": len(group),
+            "completed": len(completed),
+            "completion_rate": round(len(completed) / len(group), 4),
+            "collisions": sum(run["collisions"] for run in group),
+            "margin_violations": sum(run["samples_inside_margin"] for run in group),
+            "safe_stop_ticks": sum(run["safe_stop_ticks"] for run in group),
+            "mean_completed_time_s": (
+                round(mean(run["time_s"] for run in completed), 4) if completed else None
+            ),
+            "mean_goal_error_m": round(mean(run["goal_error_m"] for run in group), 4),
+            "plasticity_updates": sum(run["plasticity_updates"] for run in group),
+        }
+    return {
+        "pairs": len(comparisons),
+        "jointly_completed_pairs": len(successful_pairs),
+        "conditions": conditions,
+        "mean_paired_time_delta_s": round(mean(time_deltas), 4) if time_deltas else None,
+        "median_paired_time_delta_s": round(median(time_deltas), 4) if time_deltas else None,
+        "faster_with_learning": sum(delta < 0 for delta in time_deltas),
+        "slower_with_learning": sum(delta > 0 for delta in time_deltas),
+        "unchanged_time": sum(delta == 0 for delta in time_deltas),
+        "collision_delta": sum(pair["collision_delta"] for pair in comparisons),
+        "margin_violation_delta": sum(pair["margin_violation_delta"] for pair in comparisons),
     }
