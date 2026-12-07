@@ -54,7 +54,7 @@ For each outer leave-one-participant-out fold:
 - A fourth, separate participant calibrates the operating thresholds.
 - The held-out participant is used once for the final test.
 
-At least seven participants are required. Twenty or more are recommended for a broader pilot.
+At least eight participants are required. Twenty or more are recommended for a broader pilot.
 The protocol is stricter than a random trial split and prevents the same participant appearing
 in fit, model selection, calibration and test roles within a fold.
 
