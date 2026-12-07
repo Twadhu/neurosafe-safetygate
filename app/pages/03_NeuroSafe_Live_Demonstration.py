@@ -668,7 +668,6 @@ def build_neural_network_figure(activity: dict[str, typing.Any]) -> go.Figure:
     for source, target in pathway:
         source_x, source_y = input_positions[source]
         target_x, target_y = motor_positions[target]
-        probability = _number(probabilities.get(source))
         event_count = _number(
             (activity.get("input_rate_code", {}).get(source, {}) or {}).get("event_count")
         )
