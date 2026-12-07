@@ -78,33 +78,33 @@ false-motion budget. Both policies are then evaluated on the exact same held-out
 
 Install the EEG dependencies:
 
-\`\`\`bash
+```bash
 python -m pip install -e ".[eeg,dev]"
-\`\`\`
+```
 
 Run the PhysioNet steering experiment with a broader cohort:
 
-\`\`\`bash
-neurosafe benchmark-eeg-hierarchical \\
-  --task steering --subjects 1-20 \\
+```bash
+neurosafe benchmark-eeg-hierarchical \
+  --task steering --subjects 1-20 \
   --output-dir artifacts/physionet_hierarchical_steering
-\`\`\`
+```
 
 The longitudinal task is a separate experiment with its own cue meanings:
 
-\`\`\`bash
-neurosafe benchmark-eeg-hierarchical \\
-  --task longitudinal --subjects 1-20 \\
+```bash
+neurosafe benchmark-eeg-hierarchical \
+  --task longitudinal --subjects 1-20 \
   --output-dir artifacts/physionet_hierarchical_longitudinal
-\`\`\`
+```
 
 Install the optional MOABB dataset adapter and run MILimbEEG separately:
 
-\`\`\`bash
+```bash
 python -m pip install -e ".[eeg,datasets]"
-neurosafe benchmark-milimbeeg-hierarchical \\
+neurosafe benchmark-milimbeeg-hierarchical \
   --subjects 1-20 --output-dir artifacts/milimbeeg_hierarchical
-\`\`\`
+```
 
 A manual GitHub Actions workflow named **EEG research benchmark** is also available. It can
 run PhysioNet, MILimbEEG or both, select 0, 5 or 10 REST baseline calibration trials per
