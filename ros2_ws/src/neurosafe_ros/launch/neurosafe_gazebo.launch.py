@@ -3,6 +3,7 @@ from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, Time
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
 
@@ -46,7 +47,7 @@ def generate_launch_description():
                         "predictions_csv": predictions_csv,
                         "held_out_subject": held_out_subject,
                         "period_seconds": 0.4,
-                        "loop_replay": loop_replay,
+                        "loop_replay": ParameterValue(loop_replay, value_type=bool),
                     }
                 ],
                 output="screen",
