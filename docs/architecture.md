@@ -42,10 +42,14 @@ flowchart TD
     B --> C[Participant-disjoint three-class EEG model]
     C --> D[REST / LEFT / RIGHT probabilities]
     D --> E[ROS 2 EEG replay node]
-    E --> F[SafetyGate]
+    E --> F[EEG SafetyGate]
     L[Gazebo simulated lidar] --> F
-    F -->|EXECUTE / RESTRICT / SAFE_STOP| G[Shared-control velocity adapter]
-    G --> H[3D Gazebo mobile robot]
+    F -->|accepted intent and speed scale| G[Event-driven spiking motor selector]
+    G --> H[Adaptive body model and motion-level SafetyGate]
+    H --> I[3D Gazebo mobile robot]
+    I --> L
+    I --> O[Gazebo odometry]
+    O --> H
 ```
 
 The Safety Intelligence Lab exports the same raw probability columns consumed by the ROS 2
