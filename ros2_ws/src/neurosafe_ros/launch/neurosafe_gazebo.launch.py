@@ -14,6 +14,10 @@ def generate_launch_description():
     held_out_subject = LaunchConfiguration("held_out_subject")
     config_path = LaunchConfiguration("config_path")
     loop_replay = LaunchConfiguration("loop_replay")
+    low_gain_start_x = LaunchConfiguration("low_gain_start_x")
+    low_gain_end_x = LaunchConfiguration("low_gain_end_x")
+    low_gain_forward_scale = LaunchConfiguration("low_gain_forward_scale")
+    low_gain_turn_scale = LaunchConfiguration("low_gain_turn_scale")
 
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -34,7 +38,19 @@ def generate_launch_description():
     neuromorphic_motor = Node(
         package="neurosafe_ros",
         executable="neuromorphic_motor",
-        parameters=[{"config_path": config_path}],
+        parameters=[
+            {
+                "config_path": config_path,
+                "low_gain_start_x": ParameterValue(low_gain_start_x, value_type=float),
+                "low_gain_end_x": ParameterValue(low_gain_end_x, value_type=float),
+                "low_gain_forward_scale": ParameterValue(
+                    low_gain_forward_scale, value_type=float
+                ),
+                "low_gain_turn_scale": ParameterValue(
+                    low_gain_turn_scale, value_type=float
+                ),
+            }
+        ],
         output="screen",
     )
     replay = TimerAction(
@@ -62,6 +78,10 @@ def generate_launch_description():
             DeclareLaunchArgument("held_out_subject", default_value="1"),
             DeclareLaunchArgument("config_path", default_value="config/default.json"),
             DeclareLaunchArgument("loop_replay", default_value="false"),
+            DeclareLaunchArgument("low_gain_start_x", default_value="1.2"),
+            DeclareLaunchArgument("low_gain_end_x", default_value="3.55"),
+            DeclareLaunchArgument("low_gain_forward_scale", default_value="0.63"),
+            DeclareLaunchArgument("low_gain_turn_scale", default_value="0.68"),
             gazebo,
             bridge,
             neuromorphic_motor,
