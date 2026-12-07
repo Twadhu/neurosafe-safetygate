@@ -82,3 +82,23 @@ For a research comparison, run identical scene and seed sets with the plasticity
 and with its learning rate set to zero. Report mission completion, collision count, goal error,
 completion time, safety-stop count, skill-weight trajectories and update counts. Do not infer
 physical performance, energy efficiency or clinical benefit from the simulator.
+
+
+## Paired simulator ablation
+
+Use the same scene and random seed for both controller runs:
+
+```bash
+neurosafe embodied-ablation --scene delivery --seed 42 \
+  --output artifacts/embodied_plasticity_ablation.json
+```
+
+The report runs adaptive-spiking twice, once with plasticity disabled and once enabled. It exports
+per-run completion time, goal error, collision and safety-stop counts, plasticity update counts,
+last reward and final skill weights. The paired comparison reports deltas for completion time,
+goal error and collisions.
+
+A positive reward or a higher final weight is not, by itself, evidence of better control. Compare
+mission completion, collision count, goal error, safety stops and completion time across multiple
+scenes and seeds. Keep the seed pairs identical. The experiment is a software-in-the-loop
+ablation only.
