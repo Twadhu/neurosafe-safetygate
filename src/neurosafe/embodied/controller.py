@@ -8,6 +8,7 @@ from math import atan2, cos, exp, hypot, isfinite, pi, sin
 
 from ..models import Command, Decision, Prediction, RobotContext
 from ..safety_gate import SafetyGate, SafetyGateConfig
+from .plasticity import RewardModulatedPlasticity
 from .world import DT, Observation, Point, Twist, segment_clearance, swept_clearance, wrap
 
 MODES = ("fixed", "adaptive-periodic", "adaptive-spiking")
@@ -137,10 +138,17 @@ class SpikeSelector:
         self.last_fired: tuple[str, ...] = ()
         self.last_update_time: float | None = None
         self.last_spike_time: float | None = None
+        self.plasticity = RewardModulatedPlasticity(SKILLS)
+        self.last_weighted_scores: dict[str, float] = {}
 
     def select(self, scores: dict[str, float], now: float) -> str:
         self.last_input_scores = dict(scores)
-        current = {skill: round(12 * score) for skill, score in scores.items()}
+        weighted_scores = {
+            skill: self.plasticity.weighted_score(skill, score)
+            for skill, score in scores.items()
+        }
+        self.last_weighted_scores = weighted_scores
+        current = {skill: round(12 * score) for skill, score in weighted_scores.items()}
         changes = [skill for skill in scores if self.encoded.get(skill) != current[skill]]
         removed = self.encoded.keys() - current.keys()
         for skill in removed:
@@ -156,7 +164,7 @@ class SpikeSelector:
         self.last_time = now
         self.encoded = current
         fired: dict[str, float] = {}
-        for skill, score in scores.items():
+        for skill, score in weighted_scores.items():
             self.potential[skill] = decay * self.potential[skill] + 0.95 * score
             if self.potential[skill] >= 0.72:
                 fired[skill] = self.potential[skill]
@@ -166,11 +174,12 @@ class SpikeSelector:
             self.last_spike_time = now
         self.spikes += len(fired)
         if fired:
-            self.selected = max(fired, key=lambda skill: fired[skill] + scores[skill])
+            self.selected = max(fired, key=lambda skill: fired[skill] + weighted_scores[skill])
             for skill in scores.keys() - {self.selected}:
                 self.potential[skill] *= 0.45
-        elif self.selected not in scores or scores[self.selected] + 0.22 < max(scores.values()):
+        elif self.selected not in weighted_scores or weighted_scores[self.selected] + 0.22 < max(weighted_scores.values()):
             self.selected = "wait"
+        self.plasticity.record(self.last_fired, now)
         return self.selected
 
     def reset(self) -> None:
@@ -185,6 +194,14 @@ class SpikeSelector:
         self.last_fired = ()
         self.last_update_time = None
         self.last_spike_time = None
+        self.last_weighted_scores.clear()
+        self.plasticity.clear_eligibility()
+
+    def reinforce(self, reward: float, now: float) -> dict[str, object]:
+        return self.plasticity.apply_reward(reward, now)
+
+    def discard_eligibility(self) -> None:
+        self.plasticity.clear_eligibility()
 
 
 @dataclass(frozen=True)
@@ -206,6 +223,41 @@ class Feedback:
     measured_turn: float
 
 
+def embodied_progress_reward(
+    previous: Observation, current: Observation, action: Action | None
+) -> float | None:
+    """Reward waypoint progress and heading alignment from fresh odometry only."""
+
+    if (
+        action is None
+        or action.skill == "wait"
+        or action.decision not in (Decision.EXECUTE, Decision.RESTRICT)
+        or action.motion == Twist()
+        or action.target is None
+    ):
+        return None
+    dt = current.timestamp - previous.timestamp
+    if not isfinite(dt) or not 0.01 <= dt <= DT * 1.25:
+        return None
+    target_x, target_y = action.target
+    if not all(isfinite(value) for value in (target_x, target_y)):
+        return None
+
+    before_distance = hypot(target_x - previous.pose.x, target_y - previous.pose.y)
+    after_distance = hypot(target_x - current.pose.x, target_y - current.pose.y)
+    before_bearing = atan2(target_y - previous.pose.y, target_x - previous.pose.x)
+    after_bearing = atan2(target_y - current.pose.y, target_x - current.pose.x)
+    before_heading_error = abs(wrap(before_bearing - previous.pose.heading))
+    after_heading_error = abs(wrap(after_bearing - current.pose.heading))
+    distance_progress = limit(
+        (before_distance - after_distance) / max(before_distance, 0.25), -1.0, 1.0
+    )
+    heading_progress = limit(
+        (before_heading_error - after_heading_error) / pi, -1.0, 1.0
+    )
+    return limit(0.70 * distance_progress + 0.30 * heading_progress, -1.0, 1.0)
+
+
 class MotorController:
     def __init__(
         self, mode: str, gate_config: SafetyGateConfig | None = None
@@ -224,6 +276,7 @@ class MotorController:
         self._destination: Point | None = None
         self._prior: Observation | None = None
         self._applied = Twist()
+        self._last_action: Action | None = None
         self.periodic_evaluations = 0
         self.feedback: Feedback | None = None
 
@@ -304,6 +357,7 @@ class MotorController:
         if not isfinite(input_speed_scale) or not 0.0 <= input_speed_scale <= 1.0:
             self._prior = None
             self._applied = Twist()
+            self._last_action = None
             self.network.reset()
             return Action(
                 "wait", Twist(), Decision.SAFE_STOP, "invalid external intent speed scale"
@@ -312,6 +366,7 @@ class MotorController:
         if not isfinite(intent_confidence) or not 0.0 <= intent_confidence <= 1.0:
             self._prior = None
             self._applied = Twist()
+            self._last_action = None
             self.network.reset()
             return Action(
                 "wait", Twist(), Decision.SAFE_STOP, "invalid EEG intent confidence"
@@ -322,6 +377,7 @@ class MotorController:
         if permit.decision == Decision.SAFE_STOP:
             self._prior = None
             self._applied = Twist()
+            self._last_action = None
             self.network.reset()
             return permit
         assert observation is not None
@@ -330,10 +386,21 @@ class MotorController:
             if self.zone not in self.models:
                 self.models[self.zone] = BodyModel()
             self._prior = None
+            self._last_action = None
         if self._prior is not None and observation.timestamp > self._prior.timestamp:
+            previous_observation = self._prior
+            previous_action = self._last_action
             self.feedback = self.model.observe(
-                self._prior, observation, self._applied, adapt=self.mode != "fixed"
+                previous_observation, observation, self._applied, adapt=self.mode != "fixed"
             )
+            if self.mode == "adaptive-spiking":
+                reward = embodied_progress_reward(
+                    previous_observation, observation, previous_action
+                )
+                if reward is None:
+                    self.network.discard_eligibility()
+                else:
+                    self.network.reinforce(reward, now)
 
         if intent == Command.STOP:
             self.network.reset()
@@ -376,6 +443,14 @@ class MotorController:
     def _remember(self, observation: Observation, output: Action) -> Action:
         self._prior = observation
         self._applied = output.motion
+        if output.decision == Decision.SAFE_STOP:
+            self.network.discard_eligibility()
+            self._last_action = None
+        elif output.skill == "wait" or output.motion == Twist():
+            self.network.discard_eligibility()
+            self._last_action = output
+        else:
+            self._last_action = output
         return output
 
     def _candidates(
