@@ -320,8 +320,8 @@ class RosTelemetryBridge:
             import rclpy
             from geometry_msgs.msg import Twist
             from nav_msgs.msg import Odometry
-            from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
             from rclpy.exceptions import RCLError
+            from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
             from sensor_msgs.msg import LaserScan
             from std_msgs.msg import String
         except ImportError as exc:
