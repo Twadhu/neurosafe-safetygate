@@ -642,9 +642,10 @@ with eeg:
             "metrics": eeg_summary,
         }
         st.info(
-            "3D Gazebo replay is now connected to this experiment. The CSV contains the "
-            "recorded model's raw REST / LEFT / RIGHT probabilities. Gazebo rechecks every "
-            "trial through SafetyGate using its own simulated lidar readings."
+            "3D Gazebo replay is connected to the event-driven motor brain. The CSV contains "
+            "raw REST / LEFT / RIGHT probabilities. SafetyGate filters each intent, the "
+            "spiking selector biases safe motor actions, and Gazebo lidar plus odometry feed "
+            "the motion-level safety and adaptive body-model loop."
         )
         download_cols = st.columns(3)
         download_cols[0].download_button(
