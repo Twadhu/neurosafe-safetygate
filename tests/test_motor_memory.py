@@ -3,7 +3,13 @@ from dataclasses import replace
 import pytest
 
 from neurosafe.embodied.experiment import Mission
-from neurosafe.embodied.memory import CONDITIONS, MotorMemory, memory_study
+from neurosafe.embodied.memory import (
+    CONDITIONS,
+    MotorMemory,
+    choose_validated_condition,
+    memory_study,
+    validated_memory_study,
+)
 
 
 def test_motor_memory_transfers_only_bounded_priors_to_fresh_missions():
@@ -63,3 +69,41 @@ def test_memory_study_separates_training_and_evaluation():
         memory_study((7,), (7,))
     with pytest.raises(ValueError, match="empty"):
         memory_study((), (131,))
+
+
+
+def test_validation_gate_rejects_fast_but_regressive_or_unsafe_memory():
+    def metrics(time, collisions=0):
+        return {
+            "missions": 5, "completed": 5, "collisions": collisions,
+            "margin_violations": 0, "mean_completed_time_s": time,
+        }
+
+    report = {
+        "aggregate": {
+            "cold": metrics(10), "body-memory": metrics(9, 1),
+            "skill-memory": metrics(9.5), "combined-memory": metrics(8),
+        },
+        "by_scene": {
+            "combined": {
+                "cold": metrics(10), "body-memory": metrics(9),
+                "skill-memory": metrics(10.2), "combined-memory": metrics(11),
+            },
+        },
+    }
+    assert choose_validated_condition(report) == "skill-memory"
+    report["aggregate"]["skill-memory"]["collisions"] = 1
+    assert choose_validated_condition(report) == "cold"
+    with pytest.raises(ValueError, match="slowdown"):
+        choose_validated_condition(report, -0.1)
+
+
+def test_validated_memory_uses_new_final_test_seeds():
+    report = memory_study((7,), (131,))
+    final = validated_memory_study(report, (211,))
+    assert final["final_test_seeds"] == [211]
+    assert final["selected_condition"] in CONDITIONS
+    assert len(final["runs"]) == 10
+    assert all(row["seed"] == 211 for row in final["runs"])
+    with pytest.raises(ValueError, match="disjoint"):
+        validated_memory_study(report, (131,))
