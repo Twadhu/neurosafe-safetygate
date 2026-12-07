@@ -27,12 +27,13 @@ def generate_launch_description():
         arguments=[
             "/cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist",
             "/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan",
+            "/odom@nav_msgs/msg/Odometry[gz.msgs.Odometry",
         ],
         output="screen",
     )
-    safety_gate = Node(
+    neuromorphic_motor = Node(
         package="neurosafe_ros",
-        executable="safety_gate",
+        executable="neuromorphic_motor",
         parameters=[{"config_path": config_path}],
         output="screen",
     )
@@ -63,7 +64,7 @@ def generate_launch_description():
             DeclareLaunchArgument("loop_replay", default_value="false"),
             gazebo,
             bridge,
-            safety_gate,
+            neuromorphic_motor,
             replay,
         ]
     )
