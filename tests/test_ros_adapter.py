@@ -2,11 +2,17 @@ import csv
 
 import pytest
 
+from math import cos, pi, sin
+
+from neurosafe.embodied.world import Pose
 from neurosafe.models import Command
 from neurosafe.ros_adapter import (
     build_eeg_prediction_payload,
     command_to_velocity,
     load_replay_rows,
+    parse_lidar_frame,
+    pose_from_quaternion,
+    project_lidar_obstacles,
     shared_control_velocity,
 )
 
@@ -180,3 +186,81 @@ def test_shared_control_fails_closed_without_clear_lidar(distance):
     assert shared_control_velocity(Command.RIGHT, 1.0, distance) == command_to_velocity(
         Command.STOP, 0.0
     )
+
+
+def test_pose_from_quaternion_normalises_and_validates_odometry():
+    pose = pose_from_quaternion(1.0, 2.0, 0.0, 0.0, 2 * sin(pi / 4), 2 * cos(pi / 4))
+    assert pose.x == pytest.approx(1.0)
+    assert pose.y == pytest.approx(2.0)
+    assert pose.heading == pytest.approx(pi / 2)
+    with pytest.raises(ValueError, match="non-zero norm"):
+        pose_from_quaternion(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    with pytest.raises(ValueError, match="finite"):
+        pose_from_quaternion(float("nan"), 0.0, 0.0, 0.0, 0.0, 1.0)
+
+
+def test_lidar_parser_treats_positive_infinity_as_clear_space():
+    frame = parse_lidar_frame(
+        [1.0, float("inf"), 2.0, 8.0],
+        angle_min=-0.15,
+        angle_increment=0.1,
+        range_min=0.08,
+        range_max=8.0,
+    )
+    assert frame.valid_beams == 4
+    assert frame.total_beams == 4
+    assert frame.closest_range_m == pytest.approx(1.0)
+    assert frame.ranges[1] == pytest.approx(8.0)
+
+
+def test_lidar_projection_uses_every_near_field_beam_and_robot_pose():
+    frame = parse_lidar_frame(
+        [1.0, float("inf"), 2.0, 8.0],
+        angle_min=-0.15,
+        angle_increment=0.1,
+        range_min=0.08,
+        range_max=8.0,
+    )
+    obstacles = project_lidar_obstacles(frame, Pose(0.0, 0.0, 0.0))
+    assert len(obstacles) == 2
+    expected_x = 0.28 + cos(-0.15)
+    expected_y = sin(-0.15)
+    assert any(
+        obstacle.x == pytest.approx(expected_x, abs=0.03)
+        and obstacle.y == pytest.approx(expected_y, abs=0.03)
+        for obstacle in obstacles
+    )
+
+
+@pytest.mark.parametrize(
+    ("ranges", "metadata", "message"),
+    [
+        ([], {}, "empty"),
+        ([float("nan")] * 4, {}, "too few valid beams"),
+        ([1.0, float("nan"), float("nan"), float("nan")], {}, "too few valid beams"),
+        ([1.0, 1.0], {"range_min": 1.0, "range_max": 1.0}, "range limits"),
+        ([1.0, 1.0], {"angle_increment": 0.0}, "angle increment"),
+    ],
+)
+def test_lidar_parser_rejects_empty_corrupt_or_invalid_scans(ranges, metadata, message):
+    settings = {
+        "angle_min": -0.5,
+        "angle_increment": 0.1,
+        "range_min": 0.08,
+        "range_max": 8.0,
+    }
+    settings.update(metadata)
+    with pytest.raises(ValueError, match=message):
+        parse_lidar_frame(ranges, **settings)
+
+
+def test_lidar_projection_rejects_invalid_geometry_settings():
+    frame = parse_lidar_frame(
+        [1.0],
+        angle_min=0.0,
+        angle_increment=0.0,
+        range_min=0.08,
+        range_max=8.0,
+    )
+    with pytest.raises(ValueError, match="must be positive"):
+        project_lidar_obstacles(frame, Pose(0.0, 0.0, 0.0), obstacle_radius_m=0.0)
