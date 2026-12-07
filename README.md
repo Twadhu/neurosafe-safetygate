@@ -38,6 +38,9 @@ app's page navigation to test the command-safety layer independently of the deli
 - Open **Recorded EEG replay** to download real PhysioNet EDF recordings, run participant-disjoint
   motor-imagery decoding, and replay the resulting REST / LEFT / RIGHT probabilities through the
   same SafetyGate.
+- Train a hierarchical EEG decoder that first detects REST versus movement, then selects LEFT
+  versus RIGHT. Model selection and threshold calibration use separate participants, with a
+  single-stage reference evaluated on the same held-out people.
 
 The lab adds an independent directional veto: if local robot sensors mark a direction as blocked,
 SafetyGate rejects a command in that direction even when the prediction confidence is high.
@@ -108,6 +111,11 @@ The three controllers share the same planner, simulated sensors and safety polic
 **Fixed**, **Adaptive · periodic**, or **Adaptive · spiking** to compare how they choose actions
 and respond to changes in wheel response.
 
+The new [hierarchical EEG training protocol](docs/eeg_hierarchical_benchmark.md) provides
+multi-band temporal motor-cortex features, participant-separated model selection, independent
+false-motion and wrong-direction calibration, and research-only model artifacts. It can run on
+PhysioNet EEGMMIDB and MILimbEEG as separate experiments. No cross-dataset pooling is performed.
+
 The [saved benchmark](reports/embodied_benchmark_v1.2.json) records 150 simulated missions
 across five scenarios and ten seeds. Under the combined challenge, median mission times were
 20.65 s, 15.80 s and 18.05 s respectively. The spiking selector issued fewer selector updates
@@ -122,7 +130,7 @@ physical performance, CPU cost and energy use require separate measurements.
 | --- | --- |
 | Embodied mobile robot | [Simulator](app/embodied_simulator.py) and [design guide](docs/embodied_control.md) |
 | Confidence-aware command filtering | [SafetyGate](src/neurosafe/safety_gate.py), [Safety Intelligence Lab](app/pages/02_Safety_Intelligence_Lab.py), and the [evaluation protocol](docs/safety_intelligence_lab.md) |
-| Recorded EEG replay | [EEG feature and decoding pipeline](src/neurosafe/eeg_commands.py), [SafetyGate replay adapter](src/neurosafe/eeg_replay.py), and the [offline EEG protocol](docs/eeg_command_benchmark.md) |
+| Recorded EEG replay | [EEG feature and decoding pipeline](src/neurosafe/eeg_commands.py), [hierarchical training](src/neurosafe/eeg_hierarchical.py), [SafetyGate replay adapter](src/neurosafe/eeg_replay.py), and the [offline EEG protocol](docs/eeg_command_benchmark.md) |
 | 3D embodied robot | [ROS 2 and Gazebo world](ros2_ws/src/neurosafe_ros/worlds/neurosafe_world.sdf), [replay node](ros2_ws/src/neurosafe_ros/neurosafe_ros/eeg_replay_node.py), and the [3D replay guide](docs/ros2_gazebo.md) |
 | Supplementary upper-limb interfaces | [Upper-limb research branch](https://github.com/Twadhu/neurosafe-safetygate/tree/research/upper-limb-interfaces) |
 
@@ -139,6 +147,13 @@ simulated signals are not synchronized with the PhysioNet recordings.
 python -m pip install -e ".[dev,eeg]"
 ruff check .
 python -m pytest --cov=neurosafe --cov-fail-under=85
+```
+
+Run the expanded participant-disjoint EEG study (seven participants minimum, twenty recommended):
+
+```bash
+python -m neurosafe benchmark-eeg-hierarchical --task steering --subjects 1-20
+python -m neurosafe benchmark-milimbeeg-hierarchical --subjects 1-20
 ```
 
 See the [roadmap](docs/roadmap.md) for hardware integration milestones and [MIT license](LICENSE).
