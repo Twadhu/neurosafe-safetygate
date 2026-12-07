@@ -22,6 +22,7 @@ class RestBaselineAdapter:
         scale_floor: float = 0.05,
         maximum_sample_drift: float = 8.0,
         maximum_baseline_shift: float = 3.0,
+        maximum_scale_ratio: float = 4.0,
     ) -> None:
         if minimum_rest_trials < 3:
             raise ValueError("minimum_rest_trials must be at least 3")
@@ -38,6 +39,8 @@ class RestBaselineAdapter:
             or maximum_baseline_shift <= 0
         ):
             raise ValueError("drift limits must be finite and positive")
+        if not np.isfinite(maximum_scale_ratio) or maximum_scale_ratio <= 1:
+            raise ValueError("maximum_scale_ratio must be finite and greater than 1")
 
         self.minimum_rest_trials = minimum_rest_trials
         self.learning_rate = learning_rate
@@ -45,11 +48,14 @@ class RestBaselineAdapter:
         self.scale_floor = scale_floor
         self.maximum_sample_drift = maximum_sample_drift
         self.maximum_baseline_shift = maximum_baseline_shift
+        self.maximum_scale_ratio = maximum_scale_ratio
         self.center_: np.ndarray | None = None
         self.initial_center_: np.ndarray | None = None
         self.scale_: np.ndarray | None = None
         self.update_count = 0
+        self.scale_update_count = 0
         self.rejected_update_count = 0
+        self.last_scale_drift_score: float | None = None
         self.recalibration_required = False
 
     def fit(self, rest_features: np.ndarray) -> RestBaselineAdapter:
@@ -72,7 +78,9 @@ class RestBaselineAdapter:
         self.initial_center_ = center.copy()
         self.scale_ = scale
         self.update_count = 0
+        self.scale_update_count = 0
         self.rejected_update_count = 0
+        self.last_scale_drift_score: float | None = None
         self.recalibration_required = False
         return self
 
@@ -139,6 +147,106 @@ class RestBaselineAdapter:
             self.recalibration_required = True
         return self._update_result(True, "baseline_updated", drift_score)
 
+    def observe_rest_block(
+        self,
+        rest_features: np.ndarray,
+        *,
+        confirmed_rest: bool,
+        quality_ok: bool,
+    ) -> dict[str, object]:
+        """Adapt centre and scale from a multi-trial, externally confirmed REST block.
+
+        Unlike observe_rest, this method estimates dispersion with median absolute deviation.
+        Scale changes are bounded in log space so a single block cannot abruptly rescale EEG
+        features. Every sample in the block must already have passed the independent quality
+        screen represented by quality_ok.
+        """
+
+        center, scale = self._require_fitted()
+        values = np.asarray(rest_features, dtype=float)
+        if values.ndim != 2 or values.shape[1] != len(center):
+            raise ValueError("rest_features must be a matrix with the fitted feature dimension")
+        if len(values) < self.minimum_rest_trials:
+            raise ValueError(
+                f"at least {self.minimum_rest_trials} confirmed REST trials are required"
+            )
+        if not np.isfinite(values).all():
+            raise ValueError("rest_features must contain only finite values")
+
+        if not confirmed_rest:
+            self.rejected_update_count += 1
+            return {
+                **self._update_result(False, "rest_not_confirmed", 0.0),
+                "scale_updated": False,
+                "scale_drift_score": None,
+            }
+        if not quality_ok:
+            self.rejected_update_count += 1
+            return {
+                **self._update_result(False, "signal_quality_rejected", 0.0),
+                "scale_updated": False,
+                "scale_drift_score": None,
+            }
+        if self.recalibration_required:
+            self.rejected_update_count += 1
+            return {
+                **self._update_result(False, "recalibration_required", 0.0),
+                "scale_updated": False,
+                "scale_drift_score": None,
+            }
+
+        block_center = np.median(values, axis=0)
+        block_mad = np.median(np.abs(values - block_center), axis=0)
+        block_scale = np.maximum(1.4826 * block_mad, self.scale_floor)
+        center_drift = float(np.median(np.abs((block_center - center) / scale)))
+        scale_ratio = block_scale / scale
+        scale_drift = float(np.quantile(np.abs(np.log(scale_ratio)), 0.9))
+        self.last_scale_drift_score = scale_drift
+
+        if center_drift > self.maximum_sample_drift:
+            self.rejected_update_count += 1
+            return {
+                **self._update_result(False, "extreme_drift_block", center_drift),
+                "scale_updated": False,
+                "scale_drift_score": scale_drift,
+            }
+        if np.any(scale_ratio > self.maximum_scale_ratio) or np.any(
+            scale_ratio < 1.0 / self.maximum_scale_ratio
+        ):
+            self.rejected_update_count += 1
+            return {
+                **self._update_result(False, "extreme_scale_drift", center_drift),
+                "scale_updated": False,
+                "scale_drift_score": scale_drift,
+            }
+
+        maximum_center_step = self.maximum_step_scale * scale
+        bounded_center_delta = np.clip(
+            block_center - center, -maximum_center_step, maximum_center_step
+        )
+        bounded_log_scale_delta = np.clip(
+            np.log(scale_ratio),
+            -self.maximum_step_scale,
+            self.maximum_step_scale,
+        )
+        self.center_ = center + self.learning_rate * bounded_center_delta
+        self.scale_ = np.maximum(
+            scale * np.exp(self.learning_rate * bounded_log_scale_delta),
+            self.scale_floor,
+        )
+        self.update_count += 1
+        self.scale_update_count += 1
+
+        shift_score = self.baseline_shift_score
+        if shift_score > self.maximum_baseline_shift:
+            self.recalibration_required = True
+        return {
+            **self._update_result(True, "baseline_and_scale_updated", center_drift),
+            "scale_updated": True,
+            "scale_drift_score": scale_drift,
+            "median_scale_ratio": float(np.median(scale_ratio)),
+        }
+
     def _update_result(
         self, updated: bool, reason: str, drift_score: float
     ) -> dict[str, object]:
@@ -157,6 +265,8 @@ class RestBaselineAdapter:
         return {
             "feature_count": len(center),
             "update_count": self.update_count,
+            "scale_update_count": self.scale_update_count,
+            "last_scale_drift_score": self.last_scale_drift_score,
             "rejected_update_count": self.rejected_update_count,
             "baseline_shift_score": self.baseline_shift_score,
             "recalibration_required": self.recalibration_required,
@@ -165,6 +275,7 @@ class RestBaselineAdapter:
             "scale_floor": self.scale_floor,
             "maximum_sample_drift": self.maximum_sample_drift,
             "maximum_baseline_shift": self.maximum_baseline_shift,
+            "maximum_scale_ratio": self.maximum_scale_ratio,
         }
 
 
