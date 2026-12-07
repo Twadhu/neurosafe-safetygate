@@ -144,27 +144,36 @@ def _subject_roles(groups: np.ndarray):
     """Yield fit, model-selection, calibration and test masks with disjoint people."""
 
     subjects = sorted(int(value) for value in np.unique(groups))
-    if len(subjects) < 7:
+    if len(subjects) < 8:
         raise ValueError(
-            "Hierarchical EEG evaluation requires at least seven participants "
-            "for fit, model-selection, calibration and test roles"
+            "Hierarchical EEG evaluation requires at least eight participants "
+            "for fitting, model selection, calibration and independent testing"
         )
     for index, held_out in enumerate(subjects):
         selection_ids = {
             subjects[(index + 1) % len(subjects)],
             subjects[(index + 2) % len(subjects)],
         }
-        calibration_id = subjects[(index + 3) % len(subjects)]
-        fit_ids = set(subjects) - selection_ids - {calibration_id, held_out}
+        calibration_ids = {
+            subjects[(index + 3) % len(subjects)],
+            subjects[(index + 4) % len(subjects)],
+        }
+        fit_ids = set(subjects) - selection_ids - calibration_ids - {held_out}
         masks = (
             np.isin(groups, list(fit_ids)),
             np.isin(groups, list(selection_ids)),
-            groups == calibration_id,
+            np.isin(groups, list(calibration_ids)),
             groups == held_out,
         )
         if not np.all(np.sum(np.stack(masks).astype(int), axis=0) == 1):
             raise AssertionError("Participant roles must partition every trial exactly once")
-        yield masks, held_out, tuple(sorted(selection_ids)), calibration_id, tuple(sorted(fit_ids))
+        yield (
+            masks,
+            held_out,
+            tuple(sorted(selection_ids)),
+            tuple(sorted(calibration_ids)),
+            tuple(sorted(fit_ids)),
+        )
 
 
 def _select_model(
@@ -292,6 +301,7 @@ def select_direction_threshold(
 def select_single_stage_threshold(
     truths: np.ndarray,
     probabilities: np.ndarray,
+    groups: np.ndarray | None = None,
     maximum_false_motion_rate: float = DEFAULT_FALSE_MOTION_LIMIT,
 ) -> float:
     """Calibrate the single-stage reference under the same false-motion budget."""
@@ -304,6 +314,9 @@ def select_single_stage_threshold(
         raise ValueError("class probabilities must be finite values in [0, 1]")
     if not np.allclose(scores.sum(axis=1), 1.0, atol=1e-5):
         raise ValueError("class probability rows must sum to 1")
+    group_ids = np.zeros(len(y), dtype=int) if groups is None else np.asarray(groups)
+    if group_ids.shape != y.shape:
+        raise ValueError("groups must align with single-stage truths")
     if not 0 <= maximum_false_motion_rate <= 1:
         raise ValueError("maximum_false_motion_rate must be in [0, 1]")
 
@@ -312,15 +325,21 @@ def select_single_stage_threshold(
     candidates = []
     for threshold in THRESHOLD_GRID:
         actions = np.where((raw != 0) & (confidence >= threshold), raw, 0)
-        rest = y == 0
-        motion = y != 0
-        if not np.any(rest) or not np.any(motion):
-            raise ValueError("calibration data must contain REST and movement")
-        false_rate = float(np.mean(actions[rest] != 0))
-        correct_motion = float(np.mean(actions[motion] == y[motion]))
-        wrong_direction = float(
-            np.mean((actions[motion] != 0) & (actions[motion] != y[motion]))
-        )
+        false_rates, correct_rates, wrong_rates = [], [], []
+        for subject in np.unique(group_ids):
+            mask = group_ids == subject
+            rest = mask & (y == 0)
+            motion = mask & (y != 0)
+            if not np.any(rest) or not np.any(motion):
+                raise ValueError("each calibration participant must contain REST and movement")
+            false_rates.append(float(np.mean(actions[rest] != 0)))
+            correct_rates.append(float(np.mean(actions[motion] == y[motion])))
+            wrong_rates.append(
+                float(np.mean((actions[motion] != 0) & (actions[motion] != y[motion])))
+            )
+        false_rate = float(np.mean(false_rates))
+        correct_motion = float(np.mean(correct_rates))
+        wrong_direction = float(np.mean(wrong_rates))
         if false_rate <= maximum_false_motion_rate:
             candidates.append((correct_motion, -wrong_direction, -false_rate, threshold))
     return float(max(candidates)[3]) if candidates else 1.01
@@ -427,7 +446,7 @@ def run_hierarchical_benchmark(
     }
     selected_scores = defaultdict(list)
 
-    for masks, held_out, selection_ids, calibration_id, fit_ids in _subject_roles(subject_groups):
+    for masks, held_out, selection_ids, calibration_ids, fit_ids in _subject_roles(subject_groups):
         fit_mask, selection_mask, calibration_mask, test_mask = masks
         x_fit, y_fit = x[fit_mask], y[fit_mask]
         x_selection, y_selection = x[selection_mask], y[selection_mask]
@@ -487,7 +506,10 @@ def run_hierarchical_benchmark(
             maximum_wrong_direction_rate,
         )
         single_threshold = select_single_stage_threshold(
-            y_calibration, calibration_single, maximum_false_motion_rate
+            y_calibration,
+            calibration_single,
+            subject_groups[calibration_mask],
+            maximum_false_motion_rate,
         )
 
         test_single = single_model.predict_proba(x_test)
@@ -541,7 +563,7 @@ def run_hierarchical_benchmark(
                 "held_out_subject": held_out,
                 "fit_subjects": ";".join(map(str, fit_ids)),
                 "model_selection_subjects": ";".join(map(str, selection_ids)),
-                "calibration_subject": calibration_id,
+                "calibration_subjects": ";".join(map(str, calibration_ids)),
                 "single_stage_model": single_name,
                 "motion_model": motion_name,
                 "direction_model": direction_name,
@@ -731,8 +753,13 @@ def run_physionet_hierarchical_benchmark(
 ) -> dict[str, object]:
     if task not in TASKS:
         raise ValueError(f"Unsupported PhysioNet task: {task}")
+    subject_ids = sorted({int(value) for value in subjects})
+    if len(subject_ids) < 8:
+        raise ValueError("PhysioNet hierarchical evaluation requires at least eight participants")
+    if any(value < 1 or value > 109 for value in subject_ids):
+        raise ValueError("PhysioNet participant IDs must be between 1 and 109")
     features, labels, groups, origins = load_multiscale_command_features(
-        subjects, TASKS[task], Path(data_dir)
+        subject_ids, TASKS[task], Path(data_dir)
     )
     return run_hierarchical_benchmark(
         features,
@@ -758,7 +785,12 @@ def run_milimbeeg_hierarchical_benchmark(
 ) -> dict[str, object]:
     from .milimbeeg_dataset import HAND_CLASS_NAMES, load_milimbeeg_hand_epochs
 
-    epochs, labels, groups, origins = load_milimbeeg_hand_epochs(subjects, data_dir)
+    subject_ids = sorted({int(value) for value in subjects})
+    if len(subject_ids) < 8:
+        raise ValueError("MILimbEEG hierarchical evaluation requires at least eight participants")
+    if any(value < 1 or value > 60 for value in subject_ids):
+        raise ValueError("MILimbEEG participant IDs must be between 1 and 60")
+    epochs, labels, groups, origins = load_milimbeeg_hand_epochs(subject_ids, data_dir)
     features = extract_multiscale_epoch_features(epochs, 125.0)
     return run_hierarchical_benchmark(
         features,
