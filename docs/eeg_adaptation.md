@@ -96,3 +96,22 @@ A real deployment would need a clearly instructed neutral period and an independ
 signal-quality monitor. The current implementation is not a continuous EEG decoder, a clinical
 BCI, or a physical-robot safety certification. The final model artifact contains no user-specific
 baseline and no deployment thresholds; a new user must be calibrated separately.
+
+
+## Explicit motor-intent decision layer
+
+The benchmark now uses a separate selective decision function after the two probability models:
+
+1. Reject the trial if an independent signal-quality check fails.
+2. Return HOLD if baseline recalibration is required.
+3. Return HOLD unless movement probability reaches the motion threshold.
+4. Return HOLD unless LEFT/RIGHT direction confidence reaches the direction threshold.
+5. Emit LEFT or RIGHT only after both stages pass.
+
+Each HOLD has a recorded reason, such as `movement_not_confirmed`,
+`direction_uncertain`, `signal_quality_rejected` or
+`baseline_recalibration_required`. The benchmark exports counts of these reasons.
+
+The offline benchmark currently has no independent per-trial signal-quality labels, so its
+quality input is marked as available by default. A live integration must provide a validated
+quality monitor. The robot-level SafetyGate remains an independent downstream veto.
