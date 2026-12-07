@@ -31,8 +31,13 @@ class RestBaselineAdapter:
             raise ValueError("maximum_step_scale must be in (0, 1]")
         if not np.isfinite(scale_floor) or scale_floor <= 0:
             raise ValueError("scale_floor must be finite and positive")
-        if maximum_sample_drift <= 0 or maximum_baseline_shift <= 0:
-            raise ValueError("drift limits must be positive")
+        if (
+            not np.isfinite(maximum_sample_drift)
+            or not np.isfinite(maximum_baseline_shift)
+            or maximum_sample_drift <= 0
+            or maximum_baseline_shift <= 0
+        ):
+            raise ValueError("drift limits must be finite and positive")
 
         self.minimum_rest_trials = minimum_rest_trials
         self.learning_rate = learning_rate
