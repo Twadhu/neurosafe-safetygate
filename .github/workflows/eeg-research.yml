@@ -42,10 +42,10 @@ jobs:
         run: python -m pip install --upgrade pip && python -m pip install -e ".[eeg,datasets]"
       - name: Train and evaluate on PhysioNet
         if: ${{ inputs.dataset == 'physionet' || inputs.dataset == 'both' }}
-        run: python -m neurosafe benchmark-eeg-hierarchical --task "${{ inputs.task }}" --subjects "${{ inputs.subjects }}" --output-dir "artifacts/physionet-${{ inputs.task }}"
+        run: neurosafe benchmark-eeg-hierarchical --task "${{ inputs.task }}" --subjects "${{ inputs.subjects }}" --output-dir "artifacts/physionet-${{ inputs.task }}"
       - name: Train and evaluate on MILimbEEG
         if: ${{ inputs.dataset == 'milimbeeg' || inputs.dataset == 'both' }}
-        run: python -m neurosafe benchmark-milimbeeg-hierarchical --subjects "${{ inputs.subjects }}" --output-dir artifacts/milimbeeg_hierarchical
+        run: neurosafe benchmark-milimbeeg-hierarchical --subjects "${{ inputs.subjects }}" --output-dir artifacts/milimbeeg_hierarchical
       - name: Upload training reports and model artifacts
         if: always()
         uses: actions/upload-artifact@v4
