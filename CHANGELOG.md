@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a seeded paired embodied-simulation ablation to compare adaptive-spiking motor control with reward-modulated plasticity enabled versus disabled, including per-run skill weights and outcome deltas.
+
 - Add multi-trial REST-block adaptation for robust EEG feature centre and scale, with bounded log-scale updates, quality/REST confirmation gates and extreme-scale-drift rejection.
 
 - Add bounded reward-modulated eligibility-trace plasticity to the adaptive-spiking motor selector; reinforce motor skills from fresh waypoint progress and heading feedback, discard pending traces on safety stops, and expose per-skill weights in the ROS telemetry and live dashboard.
