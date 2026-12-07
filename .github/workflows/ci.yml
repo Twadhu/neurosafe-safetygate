@@ -17,7 +17,7 @@ jobs:
       - run: ruff check .
       - run: pytest --cov=neurosafe --cov-report=term-missing --cov-fail-under=85
       - name: Run paired embodied plasticity ablation
-        run: python -m neurosafe embodied-ablation --scene delivery --seed 42 --output artifacts/embodied_plasticity_ablation.json
+        run: neurosafe embodied-ablation --scene delivery --seed 42 --output artifacts/embodied_plasticity_ablation.json
       - name: Upload paired plasticity ablation report
         uses: actions/upload-artifact@v4
         with:
