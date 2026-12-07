@@ -226,6 +226,20 @@ def normalize_subjects_with_rest_baseline(
         subject_indices = np.flatnonzero(subject_ids == subject)
         rest_indices = subject_indices[targets[subject_indices] == 0]
         rest_indices = np.asarray(
+            [
+                index
+                for index in rest_indices
+                if bool(
+                    origin_quality := (
+                        origins[int(index)].get("signal_quality_ok", True)
+                        if isinstance(origins[int(index)], Mapping)
+                        else True
+                    )
+                )
+            ],
+            dtype=int,
+        )
+        rest_indices = np.asarray(
             sorted(rest_indices, key=lambda index: _origin_order_key(origins[index], int(index))),
             dtype=int,
         )
