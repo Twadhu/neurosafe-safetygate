@@ -403,3 +403,60 @@ def test_cli_exports_paired_plasticity_ablation(tmp_path: Path, monkeypatch, cap
     assert len(result["runs"]) == 2
     assert len(result["paired_comparisons"]) == 1
     assert "Plasticity ablation report" in capsys.readouterr().out
+
+
+
+def test_only_selected_spiking_neuron_receives_motor_credit():
+    network = SpikeSelector()
+    selected = network.select({"advance": 0.95, "arc_left": 0.90, "wait": 0.1}, 0.0)
+    assert selected == "advance"
+    assert set(network.last_fired) == {"advance", "arc_left"}
+    network.reinforce(0.8, DT)
+    assert network.plasticity.weights["advance"] > 1.0
+    assert network.plasticity.weights["arc_left"] == 1.0
+
+
+@pytest.mark.parametrize("intent,opposite,sign", [
+    (Command.LEFT, "arc_right", 1),
+    (Command.RIGHT, "arc_left", -1),
+])
+def test_learned_weights_cannot_override_authorized_direction(intent, opposite, sign):
+    controller = MotorController("adaptive-spiking")
+    controller.network.plasticity.weights[opposite] = 1.25
+    preferred = "arc_left" if intent == Command.LEFT else "arc_right"
+    controller.network.plasticity.weights[preferred] = 0.75
+    initial = Observation(0.0, Pose(0, 0, 0), ())
+    for tick in range(6):
+        now = tick * DT
+        action = controller.step(replace(initial, timestamp=now), DESTINATION, now, intent=intent)
+        assert set(action.scores) <= {"wait", preferred}
+        assert action.motion.turn * sign >= 0
+
+
+def test_confirmed_hold_discards_pending_reward_even_with_fresh_progress():
+    controller = MotorController("adaptive-spiking")
+    initial = Observation(0.0, Pose(0, 0, 0), ())
+    controller.step(initial, DESTINATION, 0.0)
+    before = dict(controller.network.plasticity.weights)
+    assert any(controller.network.plasticity.eligibility.values())
+    moved = replace(initial, timestamp=DT, pose=Pose(0.05, 0, 0))
+    action = controller.step(moved, DESTINATION, DT, intent=Command.STOP)
+    assert action.motion == Twist()
+    assert controller.network.plasticity.weights == before
+    assert not any(controller.network.plasticity.eligibility.values())
+
+
+def test_paired_ablation_aggregates_multiple_scenes_and_seeds():
+    result = plasticity_ablation(("delivery", "combined"), (19, 42))
+    summary = result["aggregate"]
+    assert len(result["runs"]) == 8
+    assert summary["pairs"] == 4
+    assert summary["conditions"]["disabled"]["plasticity_updates"] == 0
+    assert summary["conditions"]["enabled"]["plasticity_updates"] > 0
+    assert summary["jointly_completed_pairs"] == (
+        summary["faster_with_learning"] + summary["slower_with_learning"]
+        + summary["unchanged_time"]
+    )
+    assert result["by_scene"]["combined"]["pairs"] == 2
+    with pytest.raises(ValueError, match="unique"):
+        plasticity_ablation(("delivery",), (42, 42))
