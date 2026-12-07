@@ -107,7 +107,9 @@ neurosafe benchmark-milimbeeg-hierarchical \\
 \`\`\`
 
 A manual GitHub Actions workflow named **EEG research benchmark** is also available. It can
-run PhysioNet, MILimbEEG or both and uploads the generated reports and model artifacts.
+run PhysioNet, MILimbEEG or both, select 0, 5 or 10 REST baseline calibration trials per
+participant, and uploads the generated reports and model artifacts. See
+[the personalization and drift adaptation guide](eeg_adaptation.md).
 
 ## Generated artifacts
 
@@ -120,6 +122,10 @@ Each run writes:
 - predictions.csv: trial-level probabilities, actions, thresholds and source provenance.
 - hierarchical_eeg_decoder.joblib: final stage models refit on all selected participants after
   outer evaluation.
+
+To test five-trial REST baseline personalization, repeat the same cohort with
+`--rest-baseline-trials 5` and a separate output directory. Calibration trials are excluded
+from fitting, model selection, threshold calibration and test metrics.
 
 The final joblib artifact deliberately contains no deployment thresholds. Thresholds must be
 recalibrated on independent participants before any online evaluation. Do not use the final
