@@ -32,7 +32,7 @@ from neurosafe.embodied.world import (
     swept_clearance,
     wrap,
 )
-from neurosafe.models import Decision
+from neurosafe.models import Command, Decision
 from neurosafe.robot_simulator import CircleObstacle
 
 
