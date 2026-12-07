@@ -78,7 +78,10 @@ class Mission:
         self.seed = seed
         self.scenario = SCENES[scene]
         self.world = World(self.scenario, seed)
-        self.controller = MotorController(mode, plasticity_enabled=plasticity_enabled)
+        self.controller = MotorController(
+            mode,
+            plasticity_enabled=plasticity_enabled and mode == "adaptive-spiking",
+        )
         self.goal = goal
         self.history: list[Record] = []
         self.latest: Observation | None = None
