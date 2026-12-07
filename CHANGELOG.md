@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a visible Gazebo actuator-gain disturbance zone with separate forward/turn scales;
+  the adaptive body model switches context and learns from odometry as the robot crosses it.
 - Validate ROS 2 EEG payloads, odometry quaternions and LiDAR scan quality before motion control;
   project every valid near-field beam, inflate points to cover the Gazebo wheel footprint, and
   expose sensor freshness, EEG uncertainty and motor telemetry.
