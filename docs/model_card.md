@@ -116,3 +116,15 @@ confirmed and an independent signal-quality check passes. It rejects poor-qualit
 outlier samples, limits the update step, and requests recalibration after persistent baseline
 displacement. It must not update from its own predicted REST labels alone. This is a research
 preprocessing utility, not a complete online EEG decoder or certified robot controller.
+
+
+## Selective motor-intent decisions
+
+The hierarchical EEG benchmark applies an explicit HOLD-first decision layer. Movement must
+pass a movement-probability threshold and a separate LEFT/RIGHT confidence threshold. An
+independent signal-quality failure or a baseline-recalibration request forces HOLD. Decision
+reasons are included in the trial export and summary.
+
+The offline benchmark does not currently measure an independent signal-quality score for each
+recorded trial. A live implementation must connect a validated quality monitor before using that
+input. The downstream robot SafetyGate remains independent and must not be bypassed.
