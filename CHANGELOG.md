@@ -15,6 +15,10 @@
   budget, excluding calibration trials from every scored split.
 - Add bounded online REST-baseline drift updates gated by external REST confirmation and signal
   quality, with outlier rejection and a recalibration-required state.
+- Add an explicit HOLD-first EEG decision layer with independent movement and direction
+  thresholds, signal-quality and recalibration vetoes, and exported decision reasons.
+- Calibrate operating thresholds against the worst calibration participant rather than only
+  the mean, and report worst-participant held-out risk and minimum movement coverage.
 - Feed the gate-approved quantised LEFT / RIGHT EEG rate into the preferred motor-candidate
   score, and publish the recorded EEG probability-to-event code plus live SpikeSelector
   candidate scores, encoded levels, membrane potentials, fired skill neurons and selected cell.
