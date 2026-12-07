@@ -119,6 +119,33 @@ def test_direction_threshold_respects_wrong_direction_budget():
         )
 
 
+def test_motion_threshold_protects_the_worst_calibration_participant():
+    threshold = eh.select_motion_threshold(
+        np.asarray([0, 1, 0, 1]),
+        np.asarray([0.95, 0.90, 0.10, 0.90]),
+        np.asarray([1, 1, 2, 2]),
+        maximum_false_motion_rate=0.50,
+    )
+    assert threshold > 0.95
+
+
+def test_direction_threshold_protects_the_worst_calibration_participant():
+    threshold = eh.select_direction_threshold(
+        np.asarray([1, 2, 1, 2]),
+        np.asarray(
+            [
+                [0.99, 0.01],
+                [0.99, 0.01],
+                [0.99, 0.01],
+                [0.01, 0.99],
+            ]
+        ),
+        np.asarray([1, 1, 2, 2]),
+        maximum_wrong_direction_rate=0.25,
+    )
+    assert threshold > 0.99
+
+
 def test_single_stage_threshold_uses_the_same_false_motion_budget():
     threshold = eh.select_single_stage_threshold(
         np.asarray([0, 0, 1, 2]),
@@ -262,6 +289,13 @@ def test_hierarchical_benchmark_trains_tests_and_saves_models(tmp_path):
     assert result["comparison"]["hierarchical"]["motion_coverage"]["mean"] > 0.0
     assert result["comparison"]["hierarchical"]["rest_false_motion"]["mean"] <= 0.10
     assert result["comparison"]["hierarchical"]["accepted_wrong_direction_rate"]["mean"] <= 0.20
+    assert "worst_participant_risk" in result["comparison"]["hierarchical"]
+    assert (
+        result["comparison"]["hierarchical"]["worst_participant_risk"][
+            "rest_false_motion"
+        ]
+        <= 0.10
+    )
     assert (tmp_path / "participant_results.csv").is_file()
     assert (tmp_path / "predictions.csv").is_file()
     assert (tmp_path / "hierarchical_eeg_decoder.joblib").is_file()
