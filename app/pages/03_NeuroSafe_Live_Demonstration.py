@@ -652,6 +652,8 @@ def build_neural_network_figure(activity: dict[str, typing.Any]) -> go.Figure:
     probabilities = activity.get("input_probabilities", {})
     potentials = activity.get("membrane_potentials", {})
     scores = activity.get("candidate_scores", {})
+    weighted_scores = activity.get("weighted_candidate_scores", {})
+    weights = activity.get("synaptic_weights", {})
     fired = set(activity.get("fired_neurons", []))
     selected = str(activity.get("selected_neuron", "wait"))
     gated_intent = str(activity.get("gated_intent", "WAITING")).upper()
@@ -737,7 +739,7 @@ def build_neural_network_figure(activity: dict[str, typing.Any]) -> go.Figure:
             y=[motor_positions[label][1] for label in motor_labels],
             mode="markers+text",
             text=[
-                f"{label} · V={_number(potentials.get(label)):.2f}"
+                f"{label} · V={_number(potentials.get(label)):.2f} · W={_number(weights.get(label), 1.0):.2f}"
                 for label in motor_labels
             ],
             textposition="middle right",
@@ -753,6 +755,8 @@ def build_neural_network_figure(activity: dict[str, typing.Any]) -> go.Figure:
                 [
                     _number(scores.get(label)),
                     _number(potentials.get(label)),
+                    _number(weighted_scores.get(label), _number(scores.get(label))),
+                    _number(weights.get(label), 1.0),
                     label in fired,
                     label == selected,
                 ]
@@ -762,8 +766,10 @@ def build_neural_network_figure(activity: dict[str, typing.Any]) -> go.Figure:
             hovertemplate=(
                 "%{text}<br>candidate score: %{customdata[0]:.3f}"
                 "<br>membrane potential: %{customdata[1]:.3f}"
-                "<br>fired this update: %{customdata[2]}"
-                "<br>selected: %{customdata[3]}<extra></extra>"
+                "<br>plasticity-adjusted drive: %{customdata[2]:.3f}"
+                "<br>synaptic weight: %{customdata[3]:.3f}"
+                "<br>fired this update: %{customdata[4]}"
+                "<br>selected: %{customdata[5]}<extra></extra>"
             ),
         )
     )
@@ -786,6 +792,56 @@ def build_neural_network_figure(activity: dict[str, typing.Any]) -> go.Figure:
         legend={"orientation": "h", "y": -0.08},
         xaxis={"visible": False, "range": [-0.7, 3.6]},
         yaxis={"visible": False, "range": [-2.65, 2.7], "scaleanchor": "x", "scaleratio": 0.8},
+    )
+    return figure
+
+
+def build_plasticity_figure(rows: list[dict[str, typing.Any]]) -> go.Figure:
+    """Plot learned software synaptic weights for each motor-skill channel."""
+
+    figure = go.Figure()
+    skills = ("advance", "arc_left", "arc_right", "pivot_left", "pivot_right")
+    has_data = False
+    for skill in skills:
+        samples = []
+        for row in rows:
+            activity = row.get("neural_activity") or {}
+            weights = activity.get("synaptic_weights") or {}
+            weight = _number(weights.get(skill), float("nan"))
+            if math.isfinite(weight):
+                samples.append((row.get("elapsed_s", 0.0), weight))
+        if samples:
+            has_data = True
+            figure.add_trace(
+                go.Scatter(
+                    x=[sample[0] for sample in samples],
+                    y=[sample[1] for sample in samples],
+                    mode="lines",
+                    line={"width": 2},
+                    name=skill,
+                )
+            )
+    figure.add_hline(y=1.0, line_dash="dash", line_color="#9eb2c8")
+    if not has_data:
+        figure.add_annotation(
+            x=0.5,
+            y=0.5,
+            xref="paper",
+            yref="paper",
+            text="Waiting for embodied motor feedback",
+            showarrow=False,
+            font={"color": "#9eb2c8"},
+        )
+    figure.update_layout(
+        template="plotly_dark",
+        height=285,
+        margin={"l": 35, "r": 20, "t": 15, "b": 35},
+        paper_bgcolor="#0b1420",
+        plot_bgcolor="#0b1420",
+        xaxis_title="Dashboard time (s)",
+        yaxis_title="Learned skill weight",
+        yaxis={"range": [0.72, 1.28]},
+        legend={"orientation": "h", "y": 1.12},
     )
     return figure
 
@@ -1122,6 +1178,42 @@ def live_dashboard() -> None:
         st.caption(
             "Cumulative selector counters are reported by the ROS motor node. Individual skill "
             "neuron identities, membrane potentials and the latest firing event are shown above."
+        )
+        st.divider()
+        st.subheader("4. Reward-modulated synaptic plasticity")
+        skill_weights = neural_activity.get("synaptic_weights", {})
+        numeric_weights = [
+            _number(skill_weights.get(skill), float("nan"))
+            for skill in ("advance", "arc_left", "arc_right", "pivot_left", "pivot_right")
+        ]
+        numeric_weights = [value for value in numeric_weights if math.isfinite(value)]
+        plasticity_metrics = st.columns(4)
+        plasticity_metrics[0].metric(
+            "Synaptic updates", int(_number(neural_activity.get("plasticity_updates")))
+        )
+        last_reward = neural_activity.get("last_motor_reward")
+        plasticity_metrics[1].metric(
+            "Last motor reward",
+            f"{_number(last_reward):+.3f}" if last_reward is not None else "Waiting",
+        )
+        plasticity_metrics[2].metric(
+            "Minimum skill weight",
+            f"{min(numeric_weights):.3f}" if numeric_weights else "Waiting",
+        )
+        plasticity_metrics[3].metric(
+            "Maximum skill weight",
+            f"{max(numeric_weights):.3f}" if numeric_weights else "Waiting",
+        )
+        st.plotly_chart(
+            build_plasticity_figure(history),
+            use_container_width=True,
+            theme=None,
+            config={"displaylogo": False},
+        )
+        st.caption(
+            "Weights change only after fresh odometry confirms progress toward the current "
+            "waypoint and heading alignment. Safety stops discard pending eligibility traces. "
+            "These are bounded software learning weights, not biological synapse measurements."
         )
         st.divider()
         st.subheader("Adaptive body model")
