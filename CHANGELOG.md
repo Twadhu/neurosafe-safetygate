@@ -9,6 +9,8 @@
   comparisons, held-out participant reports and research-only joblib artifacts.
 - Add a separate MILimbEEG hierarchical benchmark entry point and a manual real-data training
   workflow. Keep PhysioNet and MILimbEEG results separate and do not pool incompatible protocols.
+- Strengthen threshold calibration with two held-out calibration participants per fold instead
+  of one, keeping both calibration participants separate from model selection and final testing.
 - Feed the gate-approved quantised LEFT / RIGHT EEG rate into the preferred motor-candidate
   score, and publish the recorded EEG probability-to-event code plus live SpikeSelector
   candidate scores, encoded levels, membrane potentials, fired skill neurons and selected cell.
