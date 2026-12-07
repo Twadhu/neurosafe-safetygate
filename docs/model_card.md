@@ -128,3 +128,9 @@ reasons are included in the trial export and summary.
 The offline benchmark does not currently measure an independent signal-quality score for each
 recorded trial. A live implementation must connect a validated quality monitor before using that
 input. The downstream robot SafetyGate remains independent and must not be bypassed.
+
+
+The EEG data path also includes a lightweight peak-to-peak/flatline quality screen. It rejects
+poor-quality trials from fitting and calibration and forces HOLD for poor-quality held-out
+trials. This screen is intentionally limited: it does not fully detect ocular, muscular or
+line-noise artifacts and is not a clinically validated signal-quality assessment.
