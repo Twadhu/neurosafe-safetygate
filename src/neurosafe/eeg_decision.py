@@ -1,6 +1,4 @@
-"""Explicit selective decision layer for hierarchical EEG motor intent."""
-
-from __future__ import annotations
+""""Explicit selective decision layer for hierarchical EEG motor intent."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
