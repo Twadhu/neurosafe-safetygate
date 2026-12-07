@@ -1,5 +1,7 @@
 """Optional ROS 2 telemetry bridge and geometry helpers for the live demonstration."""
 
+# ruff: noqa: I001
+
 import collections
 import json
 import math
