@@ -285,6 +285,7 @@ def test_hierarchical_benchmark_trains_tests_and_saves_models(tmp_path):
     assert result["trials"] == len(labels)
     assert len(result["subjects"]) == 8
     assert result["feature_count"] == features.shape[1]
+    assert sum(result["decision_reason_counts"].values()) == len(labels)
     assert set(result["comparison"]) == {"single", "hierarchical"}
     assert result["comparison"]["hierarchical"]["motion_coverage"]["mean"] > 0.0
     assert result["comparison"]["hierarchical"]["rest_false_motion"]["mean"] <= 0.10
