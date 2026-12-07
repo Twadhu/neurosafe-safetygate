@@ -1,0 +1,84 @@
+# Reward-modulated neuromorphic motor-skill plasticity
+
+## Purpose
+
+The embodied controller now has a second learning path alongside the adaptive body model.
+The body model estimates how the robot responds to forward and turning commands. The
+reward-modulated plasticity layer adjusts which motor-skill channels are preferred after the
+robot's measured motion shows whether the last skill helped it approach the current waypoint
+and align its heading.
+
+This is a bounded software learning rule inspired by reward-modulated eligibility traces. It is
+not a biological synapse model, a measured neural signal, or a neuromorphic hardware implementation.
+
+## Learning rule
+
+For each motor-skill channel (i), a firing event increases its eligibility trace:
+
+[
+e_i(t) = \exp(-\Delta t / \tau)e_i(t-\Delta t) + 0.65 I_i(t)
+]
+
+where (I_i(t)=1) when that skill neuron fired during the selector update, otherwise zero.
+The trace is capped at 1.0 and decays with a 0.75 second time constant.
+
+After fresh odometry arrives, the controller computes a bounded reward from waypoint-distance
+progress and heading-error reduction:
+
+[
+r(t) = \operatorname{clip}\left(
+0.70\frac{d_t-d_{t+1}}{\max(d_t,0.25)}
++0.30\frac{\theta_t-\theta_{t+1}}{\pi},
+-1,1\right)
+]
+
+The synaptic weight is updated only for eligible motor skills:
+
+[
+w_i(t+1)=\operatorname{clip}(w_i(t)+0.025r(t)e_i(t),0.75,1.25)
+]
+
+The learned weight scales the next candidate drive before the leaky integrate-and-fire update.
+The `wait` channel is not reinforced.
+
+## Safety and learning boundaries
+
+- Learning is active only in the `adaptive-spiking` controller mode.
+- Reward requires a prior `EXECUTE` or `RESTRICT` action, a non-zero applied motion, a known
+  waypoint, and a valid odometry interval.
+- A `SAFE_STOP`, explicit HOLD, invalid input, stale observation, or missing feedback discards
+  pending eligibility traces.
+- Learned weights are bounded between 0.75 and 1.25. The learner cannot bypass either SafetyGate.
+- The input EEG gate and the independent motion-level gate retain their existing authority.
+- This update learns from simulated robot progress in the software-in-the-loop controller. It
+  does not train on new human EEG recordings and does not establish physical-robot safety.
+
+## What the live demonstration exposes
+
+The ROS status payload and Live Demonstration page expose:
+
+- Each motor-skill synaptic weight.
+- The plasticity-adjusted candidate drive.
+- Current eligibility traces.
+- Last measured motor reward.
+- Positive and negative update counts.
+- A time-series plot of the learned skill weights.
+
+The dashboard labels these values as software controller state, not biological neuron or synapse
+measurements.
+
+## Evaluation protocol
+
+The new unit tests verify that:
+
+1. Positive feedback strengthens only recently fired motor skills.
+2. Negative feedback weakens recently fired motor skills.
+3. Weights remain inside their configured bounds.
+4. A safety interlock clears eligibility without erasing previously learned weights.
+5. The embodied controller updates a skill only after measured waypoint progress.
+6. A safety stop prevents pending credit assignment.
+
+For a research comparison, run identical scene and seed sets with the plasticity layer enabled
+and with its learning rate set to zero. Report mission completion, collision count, goal error,
+completion time, safety-stop count, skill-weight trajectories and update counts. Do not infer
+physical performance, energy efficiency or clinical benefit from the simulator.
