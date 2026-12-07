@@ -198,7 +198,7 @@ def main() -> None:
         )
         output = json.dumps(result, indent=2)
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(output + "\\n", encoding="utf-8")
+        args.output.write_text(output + "\n", encoding="utf-8")
         print(output)
         print(f"Plasticity ablation report: {args.output.resolve()}")
     elif args.command == "hand-demo":
