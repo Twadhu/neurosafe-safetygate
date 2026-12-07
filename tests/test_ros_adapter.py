@@ -366,8 +366,8 @@ def test_actuation_gain_region_selects_and_restores_the_adaptive_body_context():
     [
         ((float("nan"), 1.2, 3.55, 0.63, 0.68), "finite"),
         ((2.0, 3.55, 1.2, 0.63, 0.68), "less than"),
-        ((2.0, 1.2, 3.55, 0.0, 0.68), "in (0, 1]"),
-        ((2.0, 1.2, 3.55, 0.63, 1.2), "in (0, 1]"),
+        ((2.0, 1.2, 3.55, 0.0, 0.68), "Actuation gain scales"),
+        ((2.0, 1.2, 3.55, 0.63, 1.2), "Actuation gain scales"),
     ],
 )
 def test_actuation_gain_region_rejects_invalid_settings(values, message):
