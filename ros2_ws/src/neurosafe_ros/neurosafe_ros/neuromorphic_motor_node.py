@@ -322,6 +322,11 @@ class NeuromorphicMotorNode(Node):
         return {
             "encoding_source": "recorded_eeg_classifier_probabilities",
             "input_command": prediction.command.value if prediction is not None else "WAITING",
+            "gated_intent": self.intent.value,
+            "eeg_gate_decision": (
+                self.latest_gate_result.decision.value
+                if self.latest_gate_result is not None else "SAFE_STOP"
+            ),
             "input_probabilities": serialised_probabilities,
             "input_rate_code": rate_code_probabilities(probabilities),
             "gated_intent_rate": self.intent_rate_code,
