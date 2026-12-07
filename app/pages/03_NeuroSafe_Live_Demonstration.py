@@ -304,14 +304,24 @@ def build_robot_scene(snapshot: dict[str, typing.Any]) -> go.Figure:
     cmd_vel = snapshot.get("cmd_vel") or {}
     linear_command = _number(cmd_vel.get("linear_x_mps"))
     angular_command = _number(cmd_vel.get("angular_z_radps"))
+    eeg_gate = str(status.get("eeg_gate_decision", "WAITING")).upper()
     motion_gate = str(
         status.get("motion_gate_decision", status.get("motor_decision", "WAITING"))
     ).upper()
+    overall_gate = (
+        "SAFE_STOP"
+        if "SAFE_STOP" in (eeg_gate, motion_gate)
+        else "RESTRICT"
+        if "RESTRICT" in (eeg_gate, motion_gate)
+        else "EXECUTE"
+        if eeg_gate == motion_gate == "EXECUTE"
+        else "WAITING"
+    )
     motion_color = {
         "EXECUTE": "#43c6a4",
         "RESTRICT": "#f2b85d",
         "SAFE_STOP": "#ff5968",
-    }.get(motion_gate, "#7c8da2")
+    }.get(overall_gate, "#7c8da2")
     if abs(linear_command) > 0.01:
         travel = min(0.95, max(0.22, abs(linear_command) * 2.0))
         direction = 1.0 if linear_command >= 0 else -1.0
@@ -344,7 +354,7 @@ def build_robot_scene(snapshot: dict[str, typing.Any]) -> go.Figure:
                 name="Live turning command",
             )
         )
-    if motion_gate == "SAFE_STOP":
+    if overall_gate == "SAFE_STOP":
         ring_angles = [2 * math.pi * index / 48 for index in range(49)]
         figure.add_trace(
             go.Scatter3d(
@@ -357,9 +367,9 @@ def build_robot_scene(snapshot: dict[str, typing.Any]) -> go.Figure:
             )
         )
     clearance = status.get("swept_clearance_m")
-    safety_label = f"Motion gate: {motion_gate}"
+    safety_label = f"EEG gate: {eeg_gate} · Motion gate: {motion_gate}"
     if clearance is not None:
-        safety_label += f" · swept clearance { _number(clearance):.2f} m"
+        safety_label += f" · swept clearance {_number(clearance):.2f} m"
     figure.add_trace(
         go.Scatter3d(
             x=[x],
