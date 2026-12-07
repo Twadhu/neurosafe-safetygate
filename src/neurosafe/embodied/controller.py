@@ -9,10 +9,21 @@ from math import atan2, cos, exp, hypot, isfinite, pi, sin
 from ..models import Command, Decision, Prediction, RobotContext
 from ..safety_gate import SafetyGate, SafetyGateConfig
 from .plasticity import RewardModulatedPlasticity
-from .world import DT, Observation, Point, Twist, segment_clearance, swept_clearance, wrap
+from .world import (
+    DT,
+    Dynamics,
+    Observation,
+    Point,
+    Twist,
+    segment_clearance,
+    swept_clearance,
+    wrap,
+)
 
 MODES = ("fixed", "adaptive-periodic", "adaptive-spiking")
 SKILLS = ("advance", "arc_left", "arc_right", "pivot_left", "pivot_right", "wait")
+GOVERNOR_SCALES = (0.7, 0.45, 0.25)  # speed fractions tried when braking distance is too long
+STOP_TICKS_MAX = 30  # longest braking sweep checked when actuator dynamics are known
 SAFE_MARGIN = 0.27
 BUFFER_MARGIN = 0.41
 FRESHNESS_S = 0.31
@@ -279,12 +290,34 @@ class MotorController:
         *,
         plasticity_enabled: bool = True,
         predictive_clearance: bool = False,
+        dynamics: Dynamics | None = None,
+        braking_gain_floor: float = 1.0,
+        sight_m: float | None = None,
     ) -> None:
         if mode not in MODES:
             raise ValueError(f"Unknown mode: {mode}")
         if not isinstance(predictive_clearance, bool):
             raise TypeError("predictive_clearance must be a boolean")
+        if dynamics is not None and not isinstance(dynamics, Dynamics):
+            raise TypeError("dynamics must be a Dynamics instance or None")
         self.mode = mode
+        # Known actuator inertia (from the platform datasheet). When set, the controller tracks
+        # its own effective velocity and only accepts motion it can still brake out of before the
+        # safety margin. None keeps the phase-1/2 assumption of an instant-response body.
+        self.dynamics = dynamics
+        if not (isfinite(braking_gain_floor) and braking_gain_floor > 0):
+            raise ValueError("braking_gain_floor must be positive and finite")
+        # The surface may have changed before the body model notices. Braking is therefore
+        # checked with at least this forward gain, so a stale low-gain model (e.g. mud) cannot
+        # hide that the body is really moving faster on firm ground.
+        self.braking_gain_floor = braking_gain_floor
+        # Free clearance the platform guarantees at the moment a hazard becomes visible (sensor
+        # range limits, occlusions). Speed is capped so the body can stop within it.
+        if sight_m is not None and not (isfinite(sight_m) and sight_m > 0):
+            raise ValueError("sight_m must be positive and finite or None")
+        self.sight_m = sight_m
+        self._velocity = Twist()
+        self._issued = Twist()
         # When enabled, clearance sweeps use the motion the body model predicts the floor will
         # produce (gain x command) instead of the raw command. Off by default so earlier
         # published benchmark numbers stay reproducible.
@@ -307,6 +340,32 @@ class MotorController:
     @property
     def model(self) -> BodyModel:
         return self.models[self.zone]
+
+    @property
+    def effective_motion(self) -> Twist:
+        """Velocity the body is expected to have followed during the latest tick."""
+
+        return self._issued if self.dynamics is None else self._velocity
+
+    def clearance_for(self, pose, motion: Twist, obstacles) -> float:
+        """Clearance of ``motion`` over the lookahead, plus (with known inertia) the path the
+        body still travels while braking to a stop after this tick."""
+
+        clearance = swept_clearance(pose, self.physical_motion(motion), HORIZON_S, obstacles)
+        if self.dynamics is None or not obstacles:
+            return clearance
+        gain_f, gain_t = (self.model.forward, self.model.turn) if self.predictive_clearance \
+            else (1.0, 1.0)
+        gain_f = max(gain_f, self.braking_gain_floor)
+        velocity = self.dynamics.slew(self._velocity, motion)
+        for _ in range(STOP_TICKS_MAX):
+            step = Twist(velocity.forward * gain_f, velocity.turn * gain_t)
+            clearance = min(clearance, swept_clearance(pose, step, DT, obstacles))
+            pose = pose.advance(step, DT)
+            if velocity == Twist():
+                break
+            velocity = self.dynamics.slew(velocity, Twist())
+        return clearance
 
     def physical_motion(self, motion: Twist) -> Twist:
         """Motion used for clearance sweeps: predicted physical motion when enabled."""
@@ -344,12 +403,7 @@ class MotorController:
         moving = decision.motion != Twist()
         command = Command.FORWARD if moving else Command.STOP
         clearance = (
-            swept_clearance(
-                observation.pose,
-                self.physical_motion(decision.motion),
-                HORIZON_S,
-                observation.obstacles,
-            )
+            self.clearance_for(observation.pose, decision.motion, observation.obstacles)
             if fresh and moving and valid_motion
             else None
         )
@@ -381,6 +435,46 @@ class MotorController:
         return replace(decision, clearance_m=clearance)
 
     def step(
+        self,
+        observation: Observation | None,
+        goal: Point,
+        now: float,
+        *,
+        intent: Command | None = None,
+        input_speed_scale: float = 1.0,
+        intent_confidence: float = 1.0,
+    ) -> Action:
+        action = self._limit_command(
+            self._decide(
+                observation,
+                goal,
+                now,
+                intent=intent,
+                input_speed_scale=input_speed_scale,
+                intent_confidence=intent_confidence,
+            )
+        )
+        self._issued = action.motion
+        if self.dynamics is not None:
+            self._velocity = self.dynamics.slew(self._velocity, action.motion)
+            self._applied = self._velocity  # what the body actually followed this tick
+        return action
+
+    def speed_cap(self) -> float | None:
+        """Largest forward command that still stops within the guaranteed sight distance."""
+
+        if self.dynamics is None or self.dynamics.brake is None or self.sight_m is None:
+            return None
+        gain = max(self.model.forward, self.braking_gain_floor)
+        return (2 * self.dynamics.brake * self.sight_m) ** 0.5 / gain
+
+    def _limit_command(self, action: Action) -> Action:
+        cap = self.speed_cap()
+        if cap is not None and action.motion.forward > cap:
+            return replace(action, motion=action.motion.scaled(cap / action.motion.forward))
+        return action
+
+    def _decide(
         self,
         observation: Observation | None,
         goal: Point,
@@ -515,9 +609,15 @@ class MotorController:
             if drive <= 0.10:
                 continue
             motion = self.model.compensate(nominal)
-            clearance = swept_clearance(
-                pose, self.physical_motion(motion), HORIZON_S, observation.obstacles
-            )
+            clearance = self.clearance_for(pose, motion, observation.obstacles)
+            if self.dynamics is not None and clearance < SAFE_MARGIN:
+                # Stopping-distance governor: slow down until the body can still brake in time.
+                for scale in GOVERNOR_SCALES:
+                    slower = motion.scaled(scale)
+                    clearance = self.clearance_for(pose, slower, observation.obstacles)
+                    if clearance >= SAFE_MARGIN:
+                        motion = slower
+                        break
             if clearance >= SAFE_MARGIN:
                 scores[skill] = limit(drive - (0.13 if clearance < BUFFER_MARGIN else 0), 0.11, 1)
                 motions[skill] = motion
@@ -539,11 +639,8 @@ class MotorController:
                     nominal.forward,
                     direction * max(abs(nominal.turn), 0.45),
                 )
-                if swept_clearance(
-                    observation.pose,
-                    self.physical_motion(biased),
-                    HORIZON_S,
-                    observation.obstacles,
+                if self.clearance_for(
+                    observation.pose, biased, observation.obstacles
                 ) < SAFE_MARGIN:
                     scores.pop(skill, None)
                     motions.pop(skill, None)

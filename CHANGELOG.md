@@ -9,6 +9,10 @@
 - Add a hidden-context shift benchmark with five families, disjoint development/final seeds,
   paired bootstrap statistics, over-speed and prediction-error metrics, a cross-mission memory
   transfer study and a zero-traction stall trial. See `reports/phase2_predictive_motor_intelligence_2026-12-08.md`.
+- Add an actuator-inertia stress test (phase 2b): `Dynamics` (acceleration, braking and turn limits),
+  a hidden "popup" hazard, a braking-aware clearance check, a stopping-distance speed governor, an
+  optional sight-distance speed cap, and `inertia_study`. Controllers stay inertia-unaware by
+  default, so earlier results are unchanged. See `reports/phase2b_inertia_stress_2026-12-08.md`.
 
 - Restrict learned motor selection to the authorized external intent; credit only the winning spiking neuron, and clear pending credit on confirmed HOLD and body-context transitions.
 - Apply the independent EEG quality veto to both benchmark policies and exclude rejected trials from final research-model fitting.

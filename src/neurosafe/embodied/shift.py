@@ -12,7 +12,7 @@ Seeds are split into development seeds (used once to tune library defaults) and 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from math import hypot, isfinite, sqrt
 from pathlib import Path
 from random import Random
@@ -26,6 +26,7 @@ from .world import (
     DESTINATION,
     DT,
     NOMINAL,
+    Dynamics,
     Observation,
     Pose,
     Scene,
@@ -45,9 +46,24 @@ ARMS = ("fixed", "adaptive-periodic", "adaptive-spiking", "oracle-marker", "cont
 CONTEXTUAL_ARMS = ("contextual", "contextual-capped")
 COMMAND_CAP_MPS = 1.10 * 0.44  # commands never exceed +10% over the intended cruise speed
 FAMILIES = ("mud-ice", "recurring", "blocked-mud", "drift", "noisy")
+EXTRA_FAMILIES = ("popup",)  # kept out of FAMILIES so phase-2 results stay reproducible
 DEV_SEEDS = tuple(range(1000, 1012))
 FINAL_SEEDS = tuple(range(2000, 2020))
 BASELINE_ARM = "adaptive-spiking"
+# Inertia stress test (phase 2b). Profiles are (forward accel, forward brake, turn accel).
+INERTIA_PROFILES = {
+    "light": Dynamics(1.0, 1.0, 4.0),
+    "medium": Dynamics(0.6, 0.6, 3.0),
+    "heavy": Dynamics(0.4, 0.3, 2.0),
+    "sluggish": Dynamics(0.3, 0.15, 1.5),
+}
+INERTIA_FAMILIES = ("popup", "blocked-mud", "recurring")
+INERTIA_ARMS = ("fixed", "adaptive-spiking", "contextual")
+# Smallest free clearance when a popup hazard appears: 0.9 m centre distance minus the hazard
+# radius (0.31) and body radius (0.16). It is a design input given to the aware controllers.
+SIGHT_M = 0.43
+BRAKING_GAIN_FLOOR = 1.30  # stale low-gain models must not hide a faster real body (ice is ~1.3)
+BRAKE_MISMATCH = 2.0  # "mismatched" controllers believe they can brake this much harder
 
 
 @dataclass(frozen=True)
@@ -68,10 +84,13 @@ class ShiftScenario:
     pose_noise: float = 0.002
     heading_noise: float = 0.003
     actuation_noise: float = 0.03
+    dynamics: Dynamics = field(default_factory=Dynamics)  # default: instant response
+    # If set, the barrier stays hidden until the body is this close (an occluded hazard).
+    popup_range: float | None = None
 
 
 def make_scenario(family: str, seed: int) -> ShiftScenario:
-    if family not in FAMILIES:
+    if family not in FAMILIES + EXTRA_FAMILIES:
         raise ValueError(f"unknown family: {family}")
     rng = Random(f"scenario:{family}:{seed}")
 
@@ -93,6 +112,10 @@ def make_scenario(family: str, seed: int) -> ShiftScenario:
     elif family == "noisy":
         spec = [("normal", None), ("mud", mud), ("normal", None), ("ice", ice), ("mud", mud)]
         noise = {"pose_noise": 0.008, "heading_noise": 0.010, "actuation_noise": 0.05}
+    elif family == "popup":
+        spec = [("normal", None), ("mud", mud), ("normal", None), ("mud", mud), ("normal", None)]
+        barrier = CircleObstacle(jit(2.9, 0.08), rng.uniform(-0.05, 0.05), 0.31)
+        noise = {"barrier_time": 0.0, "popup_range": rng.uniform(0.9, 1.2)}
     else:  # drift: friction decays steadily, no clean boundaries to recall
         final = jit(0.62, 0.06)
         patches = tuple(
@@ -117,6 +140,7 @@ class ShiftWorld(World):
         super().__init__(Scene(), seed)
         self.shift = scenario
         self.random = Random(f"world:{scenario.family}:{seed}")
+        self.velocity = Twist()  # effective commanded velocity after inertia
 
     def patch_at(self, x: float):
         for patch in self.shift.patches:
@@ -129,15 +153,21 @@ class ShiftWorld(World):
         patch = self.patch_at(self.pose.x)
         forward, turn = (patch.forward, patch.turn) if patch else NOMINAL
         noise = self.shift.actuation_noise
+        command = self._slew(command)
         actual = Twist(
             command.forward * forward * (1 + self.random.gauss(0, noise)),
             command.turn * turn * (1 + self.random.gauss(0, noise)),
         )
         if swept_clearance(self.pose, actual, DT, obstacles) <= 0:
             self.collisions += 1
+            self.velocity = Twist()
         else:
             self.pose = self.pose.advance(actual, DT)
         self.tick += 1
+
+    def _slew(self, command: Twist) -> Twist:
+        self.velocity = self.shift.dynamics.slew(self.velocity, command)
+        return self.velocity
 
     def observe(self, obstacles, emergency_stop: bool, oracle: bool = False) -> Observation:
         s = self.shift
@@ -156,7 +186,12 @@ class ShiftWorld(World):
 class ShiftMission:
     def __init__(self, family: str, seed: int, arm: str,
                  library: ContextLibrary | None = None,
-                 scenario: ShiftScenario | None = None) -> None:
+                 scenario: ShiftScenario | None = None,
+                 dynamics: Dynamics | None = None, **braking) -> None:
+        """``dynamics`` is what the controller believes about its actuators; the world's true
+        inertia comes from the scenario. None means the controller assumes an instant body.
+        ``braking`` options (``braking_gain_floor``, ``sight_m``) go to the controller."""
+
         if arm not in ARMS:
             raise ValueError(f"unknown arm: {arm}")
         self.family, self.seed, self.arm = family, seed, arm
@@ -166,11 +201,12 @@ class ShiftMission:
             library = library or ContextLibrary()
             library.configure_sensors(self.scenario.pose_noise, self.scenario.heading_noise)
             self.controller = PredictiveMotorController(
-                library, command_cap=COMMAND_CAP_MPS if arm == "contextual-capped" else None)
+                library, command_cap=COMMAND_CAP_MPS if arm == "contextual-capped" else None,
+                dynamics=dynamics, **braking)
         else:
             mode = {"fixed": "fixed", "adaptive-periodic": "adaptive-periodic"}.get(
                 arm, "adaptive-spiking")
-            self.controller = MotorController(mode)
+            self.controller = MotorController(mode, dynamics=dynamics, **braking)
         self.goal = DESTINATION
         self.finished = False
         self.margin_violations = 0
@@ -179,6 +215,10 @@ class ShiftMission:
         self.peak_speed = 0.0
         self.commanded_distance = 0.0
         self.overspeed_ticks = 0
+        self.min_clearance = float("inf")
+        self._popped = False
+        self.reveal: tuple[float, float] | None = None  # (clearance, speed) when hazard appears
+        self._speed = 0.0
         self._forecast: Pose | None = None
         self._forecast_time = 0.0
 
@@ -200,7 +240,13 @@ class ShiftMission:
             return
         now = self.world.time
         barrier = self.scenario.barrier
-        obstacles = (barrier,) if barrier and now >= self.scenario.barrier_time else ()
+        if barrier and now >= self.scenario.barrier_time and not self._popped:
+            reveal = self.scenario.popup_range
+            truth = self.world.pose
+            self._popped = reveal is None or hypot(barrier.x - truth.x, barrier.y - truth.y) <= reveal
+            if self._popped:
+                self.reveal = (segment_clearance(truth.point, truth.point, (barrier,)), self._speed)
+        obstacles = (barrier,) if barrier and self._popped else ()
         observed = self.world.observe(obstacles, False, oracle=self.arm == "oracle-marker")
         if self._forecast is not None and 0.01 <= now - self._forecast_time <= DT * 1.25:
             self.errors.append(hypot(observed.pose.x - self._forecast.x,
@@ -209,6 +255,7 @@ class ShiftMission:
         before = self.world.pose
         self.world.advance(action.motion, obstacles)
         speed = hypot(self.world.pose.x - before.x, self.world.pose.y - before.y) / DT
+        self._speed = speed
         self.commanded_distance += abs(action.motion.forward) * DT
         self.peak_speed = max(self.peak_speed, speed)
         self.overspeed_ticks += speed > OVERSPEED_MPS
@@ -216,8 +263,10 @@ class ShiftMission:
         pose = self.world.pose
         clearance = segment_clearance(pose.point, pose.point, obstacles)
         self.margin_violations += isfinite(clearance) and clearance < SAFE_MARGIN
+        self.min_clearance = min(self.min_clearance, clearance)
         if action.motion != Twist() and action.decision != Decision.SAFE_STOP:
-            self._forecast = predict_pose(observed.pose, action.motion, *self._gains())
+            self._forecast = predict_pose(observed.pose, self.controller.effective_motion,
+                                          *self._gains())
             self._forecast_time = now
         else:
             self._forecast = None
@@ -241,6 +290,10 @@ class ShiftMission:
             "commanded_distance_m": round(self.commanded_distance, 3),
             "peak_speed_mps": round(self.peak_speed, 3),
             "overspeed_ticks": int(self.overspeed_ticks),
+            "min_clearance_m": (round(self.min_clearance, 4)
+                                if isfinite(self.min_clearance) else None),
+            "reveal_clearance_m": round(self.reveal[0], 4) if self.reveal else None,
+            "reveal_speed_mps": round(self.reveal[1], 4) if self.reveal else None,
             "contexts_created": library.created if library else None,
             "contexts_recalled": library.recalled if library else None,
         }
@@ -368,20 +421,91 @@ def stall_trial(seeds: tuple[int, ...] = FINAL_SEEDS) -> dict:
     return {"scenario": "zero-traction patch from x = 2 m", "aggregate": summary, "runs": rows}
 
 
+def _inertia_summ(rows: list[dict]) -> dict:
+    done = [r for r in rows if r["reached_goal"]]
+    clearances = [r["min_clearance_m"] for r in rows if r["min_clearance_m"] is not None]
+    return {
+        "missions": len(rows), "completed": len(done),
+        "collided_missions": sum(bool(r["collisions"]) for r in rows),
+        "margin_violation_missions": sum(r["margin_violations"] > 0 for r in rows),
+        "false_halts": sum(r["halted_safely"] for r in rows),
+        "blocked_safely": sum(not r["reached_goal"] and not r["collisions"]
+                              and not r["halted_safely"] for r in rows),
+        "min_clearance_m": min(clearances) if clearances else None,
+        "peak_speed_mps": max(r["peak_speed_mps"] for r in rows),
+        "mean_completed_time_s": round(mean(r["time_s"] for r in done), 2) if done else None,
+    }
+
+
+def inertia_study(seeds: tuple[int, ...] = FINAL_SEEDS,
+                  profiles: dict[str, Dynamics] | None = None,
+                  families: tuple[str, ...] = INERTIA_FAMILIES,
+                  arms: tuple[str, ...] = INERTIA_ARMS) -> dict:
+    """Phase-2 controllers on a body with inertia, with and without knowing about it.
+
+    ``naive``      believes the body responds instantly (phase-1/2 assumption)
+    ``aware``      knows the true actuator limits, brakes with a gain floor and a sight cap
+    ``mismatched`` aware, but believes it can brake BRAKE_MISMATCH times harder than it can
+    """
+
+    if not seeds or len(set(seeds)) != len(seeds):
+        raise ValueError("seeds must be non-empty and unique")
+    profiles = INERTIA_PROFILES if profiles is None else profiles
+    rows = []
+    for name, truth in profiles.items():
+        beliefs = {
+            "naive": (None, {}),
+            "aware": (truth, {"braking_gain_floor": BRAKING_GAIN_FLOOR, "sight_m": SIGHT_M}),
+            "mismatched": (
+                Dynamics(truth.accel, None if truth.brake is None else truth.brake * BRAKE_MISMATCH,
+                         truth.turn),
+                {"braking_gain_floor": BRAKING_GAIN_FLOOR, "sight_m": SIGHT_M}),
+        }
+        for family in families:
+            for seed in seeds:
+                scenario = replace(make_scenario(family, seed), dynamics=truth)
+                for arm in arms:
+                    for belief, (dynamics, options) in beliefs.items():
+                        row = ShiftMission(family, seed, arm, scenario=scenario,
+                                           dynamics=dynamics, **options).run()
+                        rows.append({**row, "profile": name, "controller": belief})
+    summary = {
+        name: {belief: {arm: _inertia_summ([r for r in rows if r["profile"] == name
+                                            and r["controller"] == belief and r["arm"] == arm])
+                        for arm in arms} for belief in ("naive", "aware", "mismatched")}
+        for name in profiles
+    }
+    return {
+        "source": "synthetic simulation (actuator inertia stress test)",
+        "seeds": list(seeds), "families": list(families), "arms": list(arms),
+        "profiles": {n: {"accel": d.accel, "brake": d.brake, "turn": d.turn}
+                     for n, d in profiles.items()},
+        "sight_m": SIGHT_M, "braking_gain_floor": BRAKING_GAIN_FLOOR,
+        "aggregate": summary,
+        "limitations": "Simulator only. The popup hazard appears at 0.9-1.2 m; speed caps use "
+                       "that known sight distance. A halt inside the safety margin is terminal.",
+        "runs": rows,
+    }
+
+
 def main() -> None:  # pragma: no cover - thin artifact writer exercised by CI
     result = shift_benchmark()
     transfer = memory_transfer_study(DEV_SEEDS, FINAL_SEEDS)
     stall = stall_trial()
+    inertia = inertia_study()
     out = Path("artifacts")
     out.mkdir(exist_ok=True)
     (out / "shift_benchmark.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     (out / "shift_memory_transfer.json").write_text(
         json.dumps(transfer, indent=2) + "\n", encoding="utf-8")
     (out / "shift_stall_trial.json").write_text(json.dumps(stall, indent=2) + "\n", encoding="utf-8")
+    (out / "shift_inertia_study.json").write_text(
+        json.dumps(inertia, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"aggregate": result["aggregate"], "paired": result["paired"],
                       "stall": stall["aggregate"],
                       "paired_by_family": result["paired_by_family"],
-                      "transfer": transfer["aggregate"]}, indent=2))
+                      "transfer": transfer["aggregate"],
+                      "inertia": inertia["aggregate"]}, indent=2))
 
 
 if __name__ == "__main__":

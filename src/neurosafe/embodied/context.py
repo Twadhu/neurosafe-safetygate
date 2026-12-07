@@ -285,9 +285,10 @@ class PredictiveMotorController(MotorController):
     """Phase-1 spiking controller driven by inferred (not oracle) body context."""
 
     def __init__(self, library: ContextLibrary | None = None, *, gate_config=None,
-                 plasticity_enabled: bool = True, command_cap: float | None = None) -> None:
+                 plasticity_enabled: bool = True, command_cap: float | None = None,
+                 dynamics=None, **braking) -> None:
         super().__init__("adaptive-spiking", gate_config, plasticity_enabled=plasticity_enabled,
-                         predictive_clearance=True)
+                         predictive_clearance=True, dynamics=dynamics, **braking)
         if command_cap is not None and not (isfinite(command_cap) and 0 < command_cap <= 0.68):
             raise ValueError("command_cap must be in (0, 0.68] m/s")
         # While a surface change is still undetected, a stale low-gain model over-commands.
@@ -328,9 +329,15 @@ class PredictiveMotorController(MotorController):
         action = super().step(observation, goal, now, intent=intent,
                               input_speed_scale=input_speed_scale,
                               intent_confidence=intent_confidence)
-        if self.command_cap is not None and action.motion.forward > self.command_cap:
-            action = replace(action, motion=action.motion.scaled(self.command_cap
-                                                                 / action.motion.forward))
         self._last_obs = observation
-        self._last_cmd = action.motion
+        # With known inertia the library must be shown the velocity the body followed, not the
+        # raw command, or a slow start looks like a loss of traction.
+        self._last_cmd = self.effective_motion
+        return action
+
+    def _limit_command(self, action: Action) -> Action:
+        action = super()._limit_command(action)
+        if self.command_cap is not None and action.motion.forward > self.command_cap:
+            return replace(action, motion=action.motion.scaled(self.command_cap
+                                                               / action.motion.forward))
         return action

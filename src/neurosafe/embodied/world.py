@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from math import atan2, cos, hypot, sin
+from math import atan2, cos, hypot, isfinite, sin
 from random import Random
 
 from ..robot_simulator import CircleObstacle
@@ -31,6 +31,48 @@ class Twist:
 
     def scaled(self, scale: float) -> Twist:
         return Twist(self.forward * scale, self.turn * scale)
+
+
+@dataclass(frozen=True)
+class Dynamics:
+    """Actuator inertia: how fast the body velocity can follow a command.
+
+    ``None`` means no limit (the body follows commands instantly, as in phase 1).
+    """
+
+    accel: float | None = None  # forward m/s^2 when speeding up
+    brake: float | None = None  # forward m/s^2 when slowing down
+    turn: float | None = None  # rad/s^2, both directions
+
+    def __post_init__(self) -> None:
+        for name in ("accel", "brake", "turn"):
+            value = getattr(self, name)
+            if value is not None and not (isfinite(value) and value > 0):
+                raise ValueError(f"{name} limit must be a positive finite number or None")
+
+    @property
+    def ideal(self) -> bool:
+        return self.accel is None and self.brake is None and self.turn is None
+
+    def slew(self, current: Twist, command: Twist) -> Twist:
+        return Twist(
+            self._approach(current.forward, command.forward, self.accel, self.brake),
+            self._approach(current.turn, command.turn, self.turn, self.turn),
+        )
+
+    @staticmethod
+    def _approach(current: float, target: float, speed_up: float | None,
+                  slow_down: float | None) -> float:
+        limit = speed_up if abs(target) > abs(current) else slow_down
+        if limit is None:
+            return target
+        step = limit * DT
+        return current + max(-step, min(step, target - current))
+
+    def stopping_distance(self, speed: float) -> float:
+        """Straight-line distance needed to stop from ``speed`` at the braking limit."""
+
+        return 0.0 if self.brake is None else speed * speed / (2 * self.brake)
 
 
 @dataclass(frozen=True)
