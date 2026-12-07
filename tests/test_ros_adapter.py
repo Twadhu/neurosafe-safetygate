@@ -10,6 +10,7 @@ from neurosafe.ros_adapter import (
     command_to_velocity,
     lidar_point_inflation_for_footprint,
     load_replay_rows,
+    parse_eeg_prediction_payload,
     parse_lidar_frame,
     pose_from_quaternion,
     project_lidar_obstacles,
@@ -288,3 +289,57 @@ def test_lidar_projection_keeps_dense_beam_coverage():
         maximum_distance_m=2.0,
     )
     assert len(obstacles) > 31
+
+
+def test_ros_eeg_payload_parser_accepts_valid_three_class_predictions():
+    prediction = parse_eeg_prediction_payload(
+        {
+            "command": "LEFT",
+            "probabilities": {"STOP": 0.05, "LEFT": 0.90, "RIGHT": 0.05},
+            "created_at": 9.9,
+        },
+        now=10.0,
+    )
+    assert prediction.command == Command.LEFT
+    assert prediction.confidence == pytest.approx(0.90)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        [],
+        {"command": "LEFT", "probabilities": [], "created_at": 10.0},
+        {
+            "command": "LEFT",
+            "probabilities": {"STOP": 0.1, "LEFT": 0.8, "RIGHT": 0.1},
+            "created_at": 10.0,
+        },
+        {
+            "command": "LEFT",
+            "probabilities": {"STOP": 0.1, "LEFT": True, "RIGHT": 0.1},
+            "created_at": 10.0,
+        },
+        {
+            "command": "LEFT",
+            "probabilities": {"STOP": 0.1, "LEFT": 0.2, "RIGHT": 0.7},
+            "created_at": 10.0,
+        },
+    ],
+)
+def test_ros_eeg_payload_parser_rejects_malformed_or_inconsistent_messages(payload):
+    with pytest.raises(ValueError):
+        parse_eeg_prediction_payload(payload, now=10.0)
+
+
+def test_ros_eeg_payload_parser_rejects_future_timestamps_but_leaves_staleness_to_gate():
+    payload = {
+        "command": "STOP",
+        "probabilities": {"STOP": 1.0},
+        "created_at": 10.1,
+    }
+    with pytest.raises(ValueError, match="future"):
+        parse_eeg_prediction_payload(payload, now=10.0)
+
+    payload["created_at"] = 1.0
+    prediction = parse_eeg_prediction_payload(payload, now=10.0)
+    assert prediction.created_at == 1.0
