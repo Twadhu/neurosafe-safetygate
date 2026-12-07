@@ -199,3 +199,62 @@ def test_cli_exports_benchmark(tmp_path: Path, monkeypatch, capsys):
     main()
     assert len(json.loads(capsys.readouterr().out)["runs"]) == 3
     assert json.loads(out.read_text())["source"] == "synthetic simulation"
+
+
+
+def test_recorded_eeg_intent_biases_the_spiking_motor_selector():
+    observation = Observation(0.0, Pose(0, 0, 0), ())
+    left = MotorController("fixed").step(
+        observation, DESTINATION, 0.0, intent=Command.LEFT
+    )
+    right = MotorController("fixed").step(
+        observation, DESTINATION, 0.0, intent=Command.RIGHT
+    )
+    assert left.skill == "arc_left"
+    assert left.motion.turn > 0
+    assert right.skill == "arc_right"
+    assert right.motion.turn < 0
+
+
+def test_rest_intent_holds_the_robot_and_resets_spiking_activity():
+    controller = MotorController("adaptive-spiking")
+    observation = Observation(0.0, Pose(0, 0, 0), ())
+    moving = controller.step(observation, DESTINATION, 0.0)
+    assert moving.motion.forward > 0
+
+    stopped = controller.step(
+        replace(observation, timestamp=0.1),
+        DESTINATION,
+        0.1,
+        intent=Command.STOP,
+    )
+    assert stopped.motion == Twist()
+    assert stopped.reason == "external intent requested REST / HOLD"
+    assert controller.network.selected == "wait"
+    assert controller._applied == Twist()
+
+
+def test_external_safety_restriction_scales_the_applied_motor_motion():
+    observation = Observation(0.0, Pose(0, 0, 0), ())
+    unrestricted = MotorController("fixed").step(
+        observation, DESTINATION, 0.0, intent=Command.LEFT
+    )
+    restricted = MotorController("fixed").step(
+        observation,
+        DESTINATION,
+        0.0,
+        intent=Command.LEFT,
+        input_speed_scale=0.35,
+    )
+    assert restricted.skill == unrestricted.skill == "arc_left"
+    assert restricted.motion.forward == pytest.approx(unrestricted.motion.forward * 0.35)
+    assert restricted.motion.turn == pytest.approx(unrestricted.motion.turn * 0.35)
+
+
+def test_invalid_external_speed_scale_fails_closed():
+    observation = Observation(0.0, Pose(0, 0, 0), ())
+    action = MotorController("fixed").step(
+        observation, DESTINATION, 0.0, intent=Command.LEFT, input_speed_scale=float("nan")
+    )
+    assert action.decision == Decision.SAFE_STOP
+    assert action.motion == Twist()
