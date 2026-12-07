@@ -401,8 +401,9 @@ def _actions_metrics(y, actions, probabilities, deps, class_names):
 def _write_rows(path: Path, rows: list[dict[str, object]]) -> None:
     if not rows:
         raise ValueError("Cannot write an empty EEG benchmark table")
+    fieldnames = list(dict.fromkeys(key for row in rows for key in row))
     with path.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+        writer = csv.DictWriter(stream, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)
 
@@ -456,12 +457,13 @@ def run_hierarchical_benchmark(
             origins,
             rest_trials_per_subject=rest_baseline_trials,
         )
+        x = x[evaluation_mask]
         y = y[evaluation_mask]
         subject_groups = subject_groups[evaluation_mask]
         origins = [origin for index, origin in enumerate(origins) if evaluation_mask[index]]
         feature_profile = f"{feature_profile} + REST-baseline-calibrated"
     if x.ndim != 2 or x.shape[0] == 0:
-        raise ValueError("features must be a two-dimensional matrix")
+        raise ValueError("features must be a finite two-dimensional matrix")
     if y.shape != (len(x),) or subject_groups.shape != y.shape or len(origins) != len(y):
         raise ValueError("features, labels, groups and origins must have equal trial counts")
     quality_flags = quality_flags_from_origins(origins)
