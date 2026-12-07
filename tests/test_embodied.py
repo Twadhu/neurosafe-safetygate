@@ -19,7 +19,12 @@ from neurosafe.embodied.controller import (
     plan_route,
     rate_code_probabilities,
 )
-from neurosafe.embodied.experiment import MAX_TICKS, Mission, benchmark
+from neurosafe.embodied.experiment import (
+    MAX_TICKS,
+    Mission,
+    benchmark,
+    plasticity_ablation,
+)
 from neurosafe.embodied.world import (
     BARRIER,
     DESTINATION,
@@ -358,3 +363,43 @@ def test_spiking_controller_discards_learning_trace_when_safety_stops():
     assert stopped.decision == Decision.SAFE_STOP
     assert controller.network.plasticity.weights == before
     assert not any(controller.network.plasticity.eligibility.values())
+
+
+
+def test_plasticity_ablation_compares_identical_seeded_missions():
+    result = plasticity_ablation(("delivery",), (42,))
+    disabled, enabled = result["runs"]
+
+    assert result["source"] == "synthetic simulation"
+    assert result["experiment"] == "paired adaptive-spiking plasticity ablation"
+    assert disabled["plasticity_enabled"] is False
+    assert enabled["plasticity_enabled"] is True
+    assert disabled["plasticity_updates"] == 0
+    assert enabled["plasticity_updates"] > 0
+    assert disabled["reached_goal"] and enabled["reached_goal"]
+    assert disabled["collisions"] == enabled["collisions"] == 0
+    assert len(result["paired_comparisons"]) == 1
+    assert result["paired_comparisons"][0]["both_reached_goal"]
+
+
+def test_cli_exports_paired_plasticity_ablation(tmp_path: Path, monkeypatch, capsys):
+    output = tmp_path / "plasticity-ablation.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "neurosafe",
+            "embodied-ablation",
+            "--scene",
+            "delivery",
+            "--seed",
+            "42",
+            "--output",
+            str(output),
+        ],
+    )
+    main()
+    result = json.loads(output.read_text(encoding="utf-8"))
+    assert len(result["runs"]) == 2
+    assert len(result["paired_comparisons"]) == 1
+    assert "Plasticity ablation report" in capsys.readouterr().out
