@@ -85,7 +85,7 @@ python -m pip install -e ".[eeg,dev]"
 Run the PhysioNet steering experiment with a broader cohort:
 
 \`\`\`bash
-python -m neurosafe benchmark-eeg-hierarchical \\
+neurosafe benchmark-eeg-hierarchical \\
   --task steering --subjects 1-20 \\
   --output-dir artifacts/physionet_hierarchical_steering
 \`\`\`
@@ -93,7 +93,7 @@ python -m neurosafe benchmark-eeg-hierarchical \\
 The longitudinal task is a separate experiment with its own cue meanings:
 
 \`\`\`bash
-python -m neurosafe benchmark-eeg-hierarchical \\
+neurosafe benchmark-eeg-hierarchical \\
   --task longitudinal --subjects 1-20 \\
   --output-dir artifacts/physionet_hierarchical_longitudinal
 \`\`\`
@@ -102,7 +102,7 @@ Install the optional MOABB dataset adapter and run MILimbEEG separately:
 
 \`\`\`bash
 python -m pip install -e ".[eeg,datasets]"
-python -m neurosafe benchmark-milimbeeg-hierarchical \\
+neurosafe benchmark-milimbeeg-hierarchical \\
   --subjects 1-20 --output-dir artifacts/milimbeeg_hierarchical
 \`\`\`
 
