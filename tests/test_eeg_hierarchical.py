@@ -310,6 +310,7 @@ def test_low_quality_trials_are_excluded_from_fit_and_forced_to_hold(tmp_path):
         if origin["cue"] == 1 and origin["trial"] == 0:
             origin["signal_quality_ok"] = False
             origin["bad_channel_fraction"] = 0.5
+            features[index] = np.nan
         else:
             origin["signal_quality_ok"] = True
     result = eh.run_hierarchical_benchmark(
