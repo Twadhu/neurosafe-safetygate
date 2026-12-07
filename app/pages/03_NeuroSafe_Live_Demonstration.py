@@ -159,6 +159,14 @@ def build_robot_scene(snapshot: dict[str, typing.Any]) -> go.Figure:
     figure = go.Figure()
     _add_box(
         figure,
+        (0.0, 0.0, -0.02),
+        (20.0, 20.0, 0.04),
+        color="#253444",
+        name="Gazebo ground plane",
+        opacity=0.48,
+    )
+    _add_box(
+        figure,
         (2.375, 0.0, 0.004),
         (2.35, 2.8, 0.008),
         color="#a66b24",
@@ -181,6 +189,7 @@ def build_robot_scene(snapshot: dict[str, typing.Any]) -> go.Figure:
         name="Side obstacle",
     )
 
+    status = snapshot.get("status") or {}
     pose = snapshot.get("odometry") or {
         "x": 0.0,
         "y": 0.0,
@@ -202,8 +211,8 @@ def build_robot_scene(snapshot: dict[str, typing.Any]) -> go.Figure:
         wheel_y = y + side * 0.25 * math.cos(heading)
         _add_box(
             figure,
-            (wheel_x, wheel_y, z - 0.035),
-            (0.24, 0.05, 0.22),
+            (wheel_x, wheel_y, z),
+            (0.24, 0.05, 0.24),
             yaw=heading,
             color="#17212d",
             name="Drive wheel",
@@ -222,6 +231,19 @@ def build_robot_scene(snapshot: dict[str, typing.Any]) -> go.Figure:
             name="Robot heading",
         )
     )
+
+    if str(status.get("body_zone", "base")).lower() == "low_gain":
+        figure.add_trace(
+            go.Scatter3d(
+                x=[x],
+                y=[y],
+                z=[z + 0.62],
+                mode="text",
+                text=["LOW-GAIN ADAPTATION ACTIVE"],
+                textfont={"color": "#f4c16a", "size": 12},
+                name="Adaptive body context",
+            )
+        )
 
     path = snapshot.get("path", [])
     if len(path) > 1:
@@ -369,6 +391,48 @@ def build_adaptation_figure(rows: list[dict[str, typing.Any]]) -> go.Figure:
     return figure
 
 
+def build_body_feedback_figure(rows: list[dict[str, typing.Any]]) -> go.Figure:
+    """Compare body-model predicted motion with independently measured odometry."""
+
+    figure = go.Figure()
+    series = (
+        ("body_predicted_forward_mps", "Predicted forward", "#5da9f6", "y"),
+        ("body_measured_forward_mps", "Measured forward", "#43c6a4", "y"),
+        ("body_predicted_turn_radps", "Predicted turn", "#e7b65b", "y2"),
+        ("body_measured_turn_radps", "Measured turn", "#db8bc8", "y2"),
+    )
+    for key, label, color, axis in series:
+        available = [row for row in rows if row.get(key) is not None]
+        if available:
+            figure.add_trace(
+                go.Scatter(
+                    x=[row["elapsed_s"] for row in available],
+                    y=[row[key] for row in available],
+                    mode="lines",
+                    name=label,
+                    yaxis=axis,
+                    line={"color": color, "width": 2},
+                )
+            )
+    figure.update_layout(
+        template="plotly_dark",
+        height=330,
+        margin={"l": 35, "r": 45, "t": 20, "b": 35},
+        paper_bgcolor="#0b1420",
+        plot_bgcolor="#0b1420",
+        xaxis_title="Dashboard time (s)",
+        yaxis={"title": "Forward velocity (m/s)", "side": "left"},
+        yaxis2={
+            "title": "Turn velocity (rad/s)",
+            "overlaying": "y",
+            "side": "right",
+            "showgrid": False,
+        },
+        legend={"orientation": "h", "y": 1.14},
+    )
+    return figure
+
+
 def build_neural_figure(rows: list[dict[str, typing.Any]]) -> go.Figure:
     figure = go.Figure()
     for key, label, color in (
@@ -419,6 +483,10 @@ st.title("🧠 NeuroSafe Live Demonstration")
 st.caption(
     "Recorded EEG prediction → independent SafetyGate → event-driven spiking selector → "
     "adaptive body model → 3D Gazebo robot"
+)
+st.caption(
+    "Research replay mode: recorded EEG predictions drive a simulated Gazebo robot; "
+    "LiDAR and odometry are simulated, not measurements from a physical robot."
 )
 
 bridge = create_ros_bridge()
@@ -480,13 +548,23 @@ def live_dashboard() -> None:
     eeg_history = snapshot.get("eeg_history", [])
 
     status_age = ages.get("status")
-    is_live = status_age is not None and status_age <= stale_after
+    required_streams = ("status", "scan", "odometry")
+    stale_streams = [
+        key for key in required_streams
+        if ages.get(key) is None or ages[key] > stale_after
+    ]
+    is_live = not stale_streams
     if is_live:
-        st.success(f"ROS 2 telemetry live · latest status {status_age:.2f} s ago")
-    elif status_age is not None:
-        st.warning(f"Status telemetry is stale · last message {status_age:.2f} s ago")
+        st.success(
+            f"ROS 2 control and sensor streams live · status age {status_age:.2f} s"
+        )
+    elif any(ages.get(key) is not None for key in required_streams):
+        labels = ", ".join(stale_streams)
+        st.warning(f"Waiting for fresh required streams: {labels}")
     else:
-        st.info("Waiting for ROS 2 topics. Start the Gazebo launch and EEG replay in another terminal.")
+        st.info(
+            "Waiting for ROS 2 topics. Start the Gazebo launch and EEG replay in another terminal."
+        )
 
     command = str(eeg.get("command", status.get("requested_command", "WAITING"))).upper()
     if command == "STOP":
@@ -606,6 +684,38 @@ def live_dashboard() -> None:
         st.caption(
             "The amber Gazebo zone injects a software actuator-gain change. "
             "The learned body gains are estimated from simulated odometry feedback."
+        )
+        st.subheader("Predicted motion vs measured odometry")
+        forward_prediction = status.get("body_predicted_forward_mps")
+        forward_measurement = status.get("body_measured_forward_mps")
+        turn_prediction = status.get("body_predicted_turn_radps")
+        turn_measurement = status.get("body_measured_turn_radps")
+        feedback_metrics = st.columns(4)
+        feedback_metrics[0].metric(
+            "Predicted forward",
+            f"{_number(forward_prediction):.3f} m/s"
+            if forward_prediction is not None else "Waiting",
+        )
+        feedback_metrics[1].metric(
+            "Measured forward",
+            f"{_number(forward_measurement):.3f} m/s"
+            if forward_measurement is not None else "Waiting",
+        )
+        feedback_metrics[2].metric(
+            "Predicted turn",
+            f"{_number(turn_prediction):.3f} rad/s"
+            if turn_prediction is not None else "Waiting",
+        )
+        feedback_metrics[3].metric(
+            "Measured turn",
+            f"{_number(turn_measurement):.3f} rad/s"
+            if turn_measurement is not None else "Waiting",
+        )
+        st.plotly_chart(
+            build_body_feedback_figure(history),
+            use_container_width=True,
+            theme=None,
+            config={"displaylogo": False},
         )
         if eeg_history:
             st.subheader("EEG command probability over replay")
