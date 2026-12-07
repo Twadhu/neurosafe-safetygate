@@ -117,7 +117,7 @@ The [personalization and drift adaptation guide](docs/eeg_adaptation.md) explain
 baseline calibration experiment and its strict no-feedback update policy. The new
 [hierarchical EEG training protocol](docs/eeg_hierarchical_benchmark.md) provides
 multi-band temporal motor-cortex features, participant-separated model selection, independent
-false-motion and wrong-direction calibration, and research-only model artifacts. It can run on
+worst-participant false-motion and wrong-direction calibration, and research-only model artifacts. It can run on
 PhysioNet EEGMMIDB and MILimbEEG as separate experiments. No cross-dataset pooling is performed.
 
 The [saved benchmark](reports/embodied_benchmark_v1.2.json) records 150 simulated missions
