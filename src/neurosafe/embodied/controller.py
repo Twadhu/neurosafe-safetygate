@@ -364,6 +364,8 @@ class MotorController:
                 if swept_clearance(
                     observation.pose, biased, HORIZON_S, observation.obstacles
                 ) < SAFE_MARGIN:
+                    scores.pop(skill, None)
+                    motions.pop(skill, None)
                     continue
                 motions[skill] = biased
             scores[skill] = max(scores[skill], 0.96)
