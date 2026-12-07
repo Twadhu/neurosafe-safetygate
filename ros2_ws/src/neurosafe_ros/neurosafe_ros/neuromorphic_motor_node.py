@@ -19,6 +19,7 @@ from neurosafe.models import Command, Prediction, RobotContext
 from neurosafe.ros_adapter import (
     LidarFrame,
     lidar_point_inflation_for_footprint,
+    parse_eeg_prediction_payload,
     parse_lidar_frame,
     pose_from_quaternion,
     project_lidar_obstacles,
@@ -138,19 +139,8 @@ class NeuromorphicMotorNode(Node):
     def on_prediction(self, message: String) -> None:
         try:
             payload = json.loads(message.data)
-            probabilities = {
-                Command(name): float(value)
-                for name, value in payload["probabilities"].items()
-            }
-            created_at = float(payload["created_at"])
-            if not math.isfinite(created_at) or created_at > time.time() + 0.05:
-                raise ValueError("prediction timestamp is invalid or in the future")
-            prediction = Prediction(
-                command=Command(payload["command"]),
-                probabilities=probabilities,
-                created_at=created_at,
-            )
-        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            prediction = parse_eeg_prediction_payload(payload, now=time.time())
+        except (TypeError, ValueError) as exc:
             self.intent = Command.STOP
             self.intent_speed_scale = 0.0
             self.intent_received_at = time.monotonic()
