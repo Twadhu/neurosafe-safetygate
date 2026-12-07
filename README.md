@@ -71,6 +71,25 @@ This is an offline software-in-the-loop demonstration, not live EEG control. The
 do not contain synchronized robot sensor data. See the
 [3D EEG-to-Gazebo replay guide](docs/ros2_gazebo.md) for setup and launch instructions.
 
+## NeuroSafe Live Demonstration
+
+After building and launching the ROS 2 / Gazebo replay, open the Streamlit multi-page app from
+the same sourced ROS 2 environment:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ros2_ws/install/setup.bash
+python -m pip install -e ".[dashboard]"
+python -m streamlit run app/embodied_simulator.py
+```
+
+Select **NeuroSafe Live Demonstration** in the page navigation. It monitors recorded EEG
+probabilities, SafetyGate decisions, spiking-selector counters, the adaptive body model,
+LiDAR, odometry and published velocity. Its 3D digital twin is reconstructed from the Gazebo
+world geometry and ROS telemetry; it is not a camera feed. The page needs ROS 2 Python packages
+and must run in the same ROS domain as the simulator. See the
+[Live Demonstration setup guide](docs/ros2_gazebo.md#4-open-the-neurosafe-live-demonstration).
+
 ## Reproduce the comparison
 
 ```bash
