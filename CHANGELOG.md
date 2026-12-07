@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add multiscale motor-cortex EEG features using 8-13 Hz and 13-30 Hz activity across three
+  cue-aligned temporal windows, with left/right sensorimotor channel contrasts.
+- Add a two-stage REST/movement then LEFT/RIGHT decoder with participant-separated model
+  selection, independent false-motion and wrong-direction threshold calibration, model-family
+  comparisons, held-out participant reports and research-only joblib artifacts.
+- Add a separate MILimbEEG hierarchical benchmark entry point and a manual real-data training
+  workflow. Keep PhysioNet and MILimbEEG results separate and do not pool incompatible protocols.
 - Feed the gate-approved quantised LEFT / RIGHT EEG rate into the preferred motor-candidate
   score, and publish the recorded EEG probability-to-event code plus live SpikeSelector
   candidate scores, encoded levels, membrane potentials, fired skill neurons and selected cell.
