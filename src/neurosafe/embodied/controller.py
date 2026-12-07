@@ -351,7 +351,20 @@ class MotorController:
             Command.FORWARD: ("advance",),
         }.get(intent, ())
         for skill in preferred:
-            if skill in scores:
-                scores[skill] = max(scores[skill], 0.96)
-                break
+            if skill not in scores:
+                continue
+            if intent in (Command.LEFT, Command.RIGHT):
+                direction = 1.0 if intent == Command.LEFT else -1.0
+                nominal = motions[skill]
+                biased = Twist(
+                    nominal.forward,
+                    direction * max(abs(nominal.turn), 0.45),
+                )
+                if swept_clearance(
+                    observation.pose, biased, HORIZON_S, observation.obstacles
+                ) < SAFE_MARGIN:
+                    continue
+                motions[skill] = biased
+            scores[skill] = max(scores[skill], 0.96)
+            break
         return scores, motions
