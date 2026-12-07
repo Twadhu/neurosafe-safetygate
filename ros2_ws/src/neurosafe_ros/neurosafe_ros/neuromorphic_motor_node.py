@@ -345,6 +345,7 @@ class NeuromorphicMotorNode(Node):
             "fired_neurons": list(network.last_fired),
             "last_input_events": list(network.last_events),
             "selected_neuron": network.selected,
+            "plasticity_enabled": network.plasticity_enabled,
             "network_update_age_s": (
                 max(0.0, time.monotonic() - network.last_update_time)
                 if network.last_update_time is not None
