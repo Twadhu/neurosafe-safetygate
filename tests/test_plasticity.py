@@ -1,4 +1,5 @@
 import pytest
+
 from neurosafe.embodied.plasticity import RewardModulatedPlasticity
 
 
