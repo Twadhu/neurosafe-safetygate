@@ -114,8 +114,9 @@ The three controllers share the same planner, simulated sensors and safety polic
 **Fixed**, **Adaptive · periodic**, or **Adaptive · spiking** to compare how they choose actions
 and respond to changes in wheel response.
 
-The [personalization and drift adaptation guide](docs/eeg_adaptation.md) explains the REST
-baseline calibration experiment and its strict no-feedback update policy. The new
+The [personalization and drift adaptation guide](docs/eeg_adaptation.md) explains participant-specific
+REST calibration, bounded centre/scale drift adaptation, external confirmation and its strict
+no-feedback update policy. The new
 [hierarchical EEG training protocol](docs/eeg_hierarchical_benchmark.md) provides
 multi-band temporal motor-cortex features, participant-separated model selection, independent
 worst-participant false-motion and wrong-direction calibration, and research-only model artifacts. It can run on
