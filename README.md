@@ -85,12 +85,15 @@ python -m pip install -e ".[dashboard]"
 python -m streamlit run app/embodied_simulator.py
 ```
 
-Select **NeuroSafe Live Demonstration** in the page navigation. It monitors recorded EEG
-probabilities, SafetyGate decisions, spiking-selector counters, the adaptive body model,
-LiDAR, odometry and published velocity. The learning tab compares predicted body motion with
-measured odometry, and the scene highlights the active low-gain region. Its 3D digital twin is
-reconstructed from the Gazebo world geometry and ROS telemetry; it is not a camera feed. The
-page needs ROS 2 Python packages and must run in the same ROS domain as the simulator. See the
+Select **NeuroSafe Live Demonstration** in the page navigation. It visualises the recorded
+EEG probabilities as rate-coded software input events, the actual six skill-neuron states of
+the SpikeSelector, the fired/selected motor cell, both independent SafetyGate decisions,
+and the robot's odometry-synchronised 3D motion with live LiDAR obstacle returns. Its learning
+tab compares body-model gains before, inside and after the low-gain disturbance zone, alongside
+predicted-versus-measured motion. The 3D digital twin is reconstructed from Gazebo world
+geometry and ROS telemetry; it is not a camera feed. The page needs ROS 2 Python packages and
+must run in the same ROS domain as the simulator. Neural units are software motor-skill
+channels, not biological neurons or neuromorphic hardware. See the
 [Live Demonstration setup guide](docs/ros2_gazebo.md#4-open-the-neurosafe-live-demonstration).
 
 ## Reproduce the comparison
