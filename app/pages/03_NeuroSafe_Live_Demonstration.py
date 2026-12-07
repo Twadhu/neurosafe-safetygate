@@ -666,15 +666,18 @@ def build_neural_network_figure(activity: dict[str, typing.Any]) -> go.Figure:
         source_x, source_y = input_positions[source]
         target_x, target_y = motor_positions[target]
         probability = _number(probabilities.get(source))
+        event_count = _number(
+            (activity.get("input_rate_code", {}).get(source, {}) or {}).get("event_count")
+        )
         figure.add_trace(
             go.Scatter(
                 x=[source_x, target_x, None],
                 y=[source_y, target_y, None],
                 mode="lines",
                 line={
-                    "color": input_colours[source] if probability >= 0.15 else "#34465a",
-                    "width": 3 if probability >= 0.15 else 1,
-                    "dash": "solid" if probability >= 0.15 else "dot",
+                    "color": input_colours[source] if event_count > 0 else "#34465a",
+                    "width": 3 if event_count > 0 else 1,
+                    "dash": "solid" if event_count > 0 else "dot",
                 },
                 hoverinfo="skip",
                 showlegend=False,
@@ -762,6 +765,12 @@ def build_neural_network_figure(activity: dict[str, typing.Any]) -> go.Figure:
     return figure
 
 
+def _reason_text(value: typing.Any) -> str:
+    if isinstance(value, list):
+        return "; ".join(str(item) for item in value)
+    return str(value or "")
+
+
 def build_safety_history_figure(rows: list[dict[str, typing.Any]]) -> go.Figure:
     """Plot the two independent gate decisions over the same live timeline."""
 
@@ -785,7 +794,12 @@ def build_safety_history_figure(rows: list[dict[str, typing.Any]]) -> go.Figure:
                     marker={"size": 5},
                     name=label,
                     customdata=[
-                        row.get("motion_gate_reason", "") for row in available
+                        _reason_text(
+                            row.get("eeg_gate_reasons", [])
+                            if key == "eeg_gate_decision"
+                            else row.get("motion_gate_reason", "")
+                        )
+                        for row in available
                     ],
                     hovertemplate="%{x:.2f} s · %{y}<br>%{customdata}<extra></extra>",
                 )
