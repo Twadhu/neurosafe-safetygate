@@ -1,5 +1,7 @@
 """Live NeuroSafe cockpit for ROS 2 EEG, neuromorphic control and Gazebo telemetry."""
 
+# ruff: noqa: I001
+
 import math
 import typing
 
