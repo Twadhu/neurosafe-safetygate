@@ -184,6 +184,8 @@ def load_multiscale_command_features(subjects, task: Task, data_dir: Path):
                 quality = assess_eeg_window_quality(
                     raw_samples[selected_indices, start:stop]
                 )
+                if not quality["signal_quality_ok"]:
+                    vector = [0.0] * len(vector)
                 origins.append(
                     {
                         "participant": subject,
