@@ -47,6 +47,7 @@ jobs:
             artifacts/shift_memory_transfer.json
             artifacts/shift_stall_trial.json
             artifacts/shift_inertia_study.json
+            artifacts/shift_recovery_study.json
           if-no-files-found: error
       - run: python -m compileall -q src app ros2_ws/src/neurosafe_ros
       - run: python -c "import xml.etree.ElementTree as ET; ET.parse('ros2_ws/src/neurosafe_ros/package.xml'); ET.parse('ros2_ws/src/neurosafe_ros/worlds/neurosafe_world.sdf')"
