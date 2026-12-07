@@ -276,3 +276,17 @@ hazard generator, and stopping inside the safety margin still lacks a recovery m
 
 This remains simulation-only evidence. It does not validate physical robots, EEG decoding,
 sensor latency, payload changes, slopes or wheel-slip dynamics.
+
+
+## Phase 2c: braking calibration and margin-keeping stops
+
+Phase 2c adds a speed cap that reserves distance for the configured safety margin, a one-sided
+braking estimator based only on sufficiently long hard-braking episodes, and a free-space
+start-up braking calibration. It compares naive, phase-2b-aware, margin-aware, mismatched and
+mismatched-calibrated actuator beliefs on held-out simulator seeds. The report documents the
+trade-off: margin-aware runs removed collisions and margin entries in the reported cells but
+took longer; calibration reduced much of the wrong-belief damage but did not eliminate every
+margin entry. It cannot model surface-dependent braking, changing payloads, sensor latency,
+wheel slip, or physical hardware.
+
+See [the phase-2c braking report](reports/phase2c_braking_margin_2026-12-08.md).
