@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Connected the Safety Intelligence Lab's three-class recorded EEG export (REST / LEFT / RIGHT)
+  to the ROS 2 replay node and the 3D Gazebo robot.
+- Added participant selection, probability validation, legacy two-class CSV compatibility,
+  and an explicit STOP when an EEG replay ends.
+- Added an export for the exact SafetyGate configuration used by the recorded EEG experiment.
+- Documented the separation between recorded EEG evidence and simulated Gazebo lidar context.
+- Updated the project overview and architecture to distinguish the primary event-driven embodied
+  motor controller from the supplementary EEG replay and upper-limb research paths.
+
 ## 1.0.0
 
 - Added nested participant isolation for confidence-threshold selection.
@@ -40,4 +51,3 @@
 - Added synthetic direct-control versus SafetyGate comparison.
 - Added a subject-specific PhysioNet CSP + LDA baseline.
 - Added the first Streamlit dashboard and automated tests.
-
