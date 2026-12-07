@@ -252,10 +252,10 @@ def select_motion_threshold(
             recalls.append(float(np.mean(accepted[motion])))
         if not false_rates or not recalls:
             raise ValueError("each calibration participant must contain REST and movement")
-        false_rate = float(np.mean(false_rates))
+        worst_false_rate = float(max(false_rates))
         recall = float(np.mean(recalls))
-        if false_rate <= maximum_false_motion_rate:
-            candidates.append((recall, -false_rate, threshold))
+        if worst_false_rate <= maximum_false_motion_rate:
+            candidates.append((recall, -worst_false_rate, threshold))
     return float(max(candidates)[2]) if candidates else 1.01
 
 
@@ -302,10 +302,10 @@ def select_direction_threshold(
                 wrong_rates.append(float(np.mean(predicted[selected] != y[selected])))
                 accuracies.append(float(np.mean(predicted[selected] == y[selected])))
         coverage = float(np.mean(coverages))
-        wrong_rate = float(np.mean(wrong_rates)) if wrong_rates else 0.0
+        worst_wrong_rate = float(max(wrong_rates)) if wrong_rates else 0.0
         accuracy = float(np.mean(accuracies)) if accuracies else 0.0
-        if wrong_rate <= maximum_wrong_direction_rate:
-            candidates.append((coverage, accuracy, -wrong_rate, threshold))
+        if worst_wrong_rate <= maximum_wrong_direction_rate:
+            candidates.append((coverage, accuracy, -worst_wrong_rate, threshold))
     return float(max(candidates)[3]) if candidates else 1.01
 
 
@@ -348,11 +348,11 @@ def select_single_stage_threshold(
             wrong_rates.append(
                 float(np.mean((actions[motion] != 0) & (actions[motion] != y[motion])))
             )
-        false_rate = float(np.mean(false_rates))
+        worst_false_rate = float(max(false_rates))
         correct_motion = float(np.mean(correct_rates))
         wrong_direction = float(np.mean(wrong_rates))
-        if false_rate <= maximum_false_motion_rate:
-            candidates.append((correct_motion, -wrong_direction, -false_rate, threshold))
+        if worst_false_rate <= maximum_false_motion_rate:
+            candidates.append((correct_motion, -wrong_direction, -worst_false_rate, threshold))
     return float(max(candidates)[3]) if candidates else 1.01
 
 
@@ -740,6 +740,17 @@ def run_hierarchical_benchmark(
                 "std": float(np.std([row[f"{policy}_{metric}"] for row in participant_rows], ddof=1)),
             }
             for metric in metric_names
+        }
+        comparison[policy]["worst_participant_risk"] = {
+            "rest_false_motion": max(
+                row[f"{policy}_rest_false_motion"] for row in participant_rows
+            ),
+            "accepted_wrong_direction_rate": max(
+                row[f"{policy}_accepted_wrong_direction_rate"] for row in participant_rows
+            ),
+            "minimum_motion_coverage": min(
+                row[f"{policy}_motion_coverage"] for row in participant_rows
+            ),
         }
 
     summary = {
