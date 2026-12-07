@@ -644,6 +644,9 @@ def build_neural_network_figure(activity: dict[str, typing.Any]) -> go.Figure:
     scores = activity.get("candidate_scores", {})
     fired = set(activity.get("fired_neurons", []))
     selected = str(activity.get("selected_neuron", "wait"))
+    gated_intent = str(activity.get("gated_intent", "WAITING")).upper()
+    gate_decision = str(activity.get("eeg_gate_decision", "SAFE_STOP")).upper()
+    gate_open = gate_decision != "SAFE_STOP"
     input_positions = {"STOP": (0.0, 1.2), "LEFT": (0.0, 0.0), "RIGHT": (0.0, -1.2)}
     motor_positions = {
         "wait": (2.5, 1.8),
@@ -669,15 +672,21 @@ def build_neural_network_figure(activity: dict[str, typing.Any]) -> go.Figure:
         event_count = _number(
             (activity.get("input_rate_code", {}).get(source, {}) or {}).get("event_count")
         )
+        gate_approved = gate_open and gated_intent == source
+        edge_colour = (
+            input_colours[source] if gate_approved
+            else "#718096" if event_count > 0
+            else "#34465a"
+        )
         figure.add_trace(
             go.Scatter(
                 x=[source_x, target_x, None],
                 y=[source_y, target_y, None],
                 mode="lines",
                 line={
-                    "color": input_colours[source] if event_count > 0 else "#34465a",
-                    "width": 3 if event_count > 0 else 1,
-                    "dash": "solid" if event_count > 0 else "dot",
+                    "color": edge_colour,
+                    "width": 4 if gate_approved else 2 if event_count > 0 else 1,
+                    "dash": "solid" if gate_approved else "dot",
                 },
                 hoverinfo="skip",
                 showlegend=False,
@@ -750,6 +759,13 @@ def build_neural_network_figure(activity: dict[str, typing.Any]) -> go.Figure:
         )
     )
     figure.add_annotation(x=0.0, y=2.0, text="EEG input", showarrow=False, font={"color": "#9eb2c8"})
+    figure.add_annotation(
+        x=1.25,
+        y=2.0,
+        text=f"SafetyGate · {gated_intent}",
+        showarrow=False,
+        font={"color": "#43c6a4" if gate_open else "#ff5968"},
+    )
     figure.add_annotation(x=2.5, y=2.45, text="Motor skill population", showarrow=False, font={"color": "#9eb2c8"})
     figure.update_layout(
         template="plotly_dark",
