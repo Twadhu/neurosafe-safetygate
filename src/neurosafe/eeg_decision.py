@@ -51,15 +51,19 @@ def decide_hierarchical_intent(
 
     confidence = float(np.max(direction))
     if not signal_quality_ok:
-        return MotorIntentDecision("HOLD", "signal_quality_rejected", motion_probability, confidence)
+        return MotorIntentDecision(
+            "HOLD", "signal_quality_rejected", motion_probability, confidence
+        )
     if recalibration_required:
         return MotorIntentDecision(
             "HOLD", "baseline_recalibration_required", motion_probability, confidence
         )
     if motion_probability < motion_threshold:
-        return MotorIntentDecision("HOLD", "movement_not_confirmed", motion_probability, confidence)
+        return MotorIntentDecision(
+            "HOLD", "movement_not_confirmed", motion_probability, confidence
+        )
     if confidence < direction_threshold:
         return MotorIntentDecision("HOLD", "direction_uncertain", motion_probability, confidence)
 
     action: MotorAction = "LEFT" if direction[0] >= direction[1] else "RIGHT"
-    return MotorIntentDecision("LEFT" if action == "LEFT" else "RIGHT", "intent_accepted", motion_probability, confidence)
+    return MotorIntentDecision(action, "intent_accepted", motion_probability, confidence)
