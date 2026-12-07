@@ -19,7 +19,8 @@ For each motor-skill channel (i), a firing event increases its eligibility trace
 e_i(t) = \exp(-\Delta t / \tau)e_i(t-\Delta t) + 0.65 I_i(t)
 ]
 
-where (I_i(t)=1) when that skill neuron fired during the selector update, otherwise zero.
+where (I_i(t)=1) only when that skill neuron fired and won the selector competition,
+otherwise zero. Losing co-active neurons receive no credit for the executed skill.
 The trace is capped at 1.0 and decays with a 0.75 second time constant.
 
 After fresh odometry arrives, the controller computes a bounded reward from waypoint-distance
@@ -71,7 +72,7 @@ measurements.
 
 The new unit tests verify that:
 
-1. Positive feedback strengthens only recently fired motor skills.
+1. Positive feedback strengthens only the selected, recently fired motor skill.
 2. Negative feedback weakens recently fired motor skills.
 3. Weights remain inside their configured bounds.
 4. A safety interlock clears eligibility without erasing previously learned weights.
@@ -79,7 +80,7 @@ The new unit tests verify that:
 6. A safety stop prevents pending credit assignment.
 
 For a research comparison, run identical scene and seed sets with the plasticity layer enabled
-and with its learning rate set to zero. Report mission completion, collision count, goal error,
+and with plasticity disabled. Report mission completion, collision count, goal error,
 completion time, safety-stop count, skill-weight trajectories and update counts. Do not infer
 physical performance, energy efficiency or clinical benefit from the simulator.
 
@@ -102,3 +103,17 @@ A positive reward or a higher final weight is not, by itself, evidence of better
 mission completion, collision count, goal error, safety stops and completion time across multiple
 scenes and seeds. Keep the seed pairs identical. The experiment is a software-in-the-loop
 ablation only.
+
+
+## Intent invariance and expanded evidence
+
+An accepted external LEFT, RIGHT or FORWARD intent restricts the candidate set to a validated
+preferred skill and WAIT. Learned weights cannot introduce an unrelated motion. A confirmed
+HOLD is handled before reward assignment, and crossing a body-model context clears pending
+eligibility. The independent motion SafetyGate still checks the actual proposed motion.
+
+CI evaluates all five existing simulator scenarios with ten fixed seeds, yielding 50 matched
+pairs (100 missions). The JSON report includes per-scene and overall completion rates, collision
+and clearance-margin counts, learning updates, and paired time differences only for pairs where
+both missions completed. Failed missions are not treated as fast completions. These are
+within-simulation comparisons; seeds are not human participants or independent physical trials.
