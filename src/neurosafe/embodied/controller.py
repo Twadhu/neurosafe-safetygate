@@ -125,7 +125,10 @@ class BodyModel:
 class SpikeSelector:
     """Quantised polarities trigger leaky integrate-and-fire updates with lateral inhibition."""
 
-    def __init__(self) -> None:
+    def __init__(self, plasticity_enabled: bool = True) -> None:
+        if not isinstance(plasticity_enabled, bool):
+            raise TypeError("plasticity_enabled must be a boolean")
+        self.plasticity_enabled = plasticity_enabled
         self.potential = dict.fromkeys(SKILLS, 0.0)
         self.encoded: dict[str, int] = {}
         self.last_time = -1.0
@@ -144,7 +147,11 @@ class SpikeSelector:
     def select(self, scores: dict[str, float], now: float) -> str:
         self.last_input_scores = dict(scores)
         weighted_scores = {
-            skill: self.plasticity.weighted_score(skill, score)
+            skill: (
+                self.plasticity.weighted_score(skill, score)
+                if self.plasticity_enabled
+                else float(score)
+            )
             for skill, score in scores.items()
         }
         self.last_weighted_scores = weighted_scores
@@ -179,7 +186,8 @@ class SpikeSelector:
                 self.potential[skill] *= 0.45
         elif self.selected not in weighted_scores or weighted_scores[self.selected] + 0.22 < max(weighted_scores.values()):
             self.selected = "wait"
-        self.plasticity.record(self.last_fired, now)
+        if self.plasticity_enabled:
+            self.plasticity.record(self.last_fired, now)
         return self.selected
 
     def reset(self) -> None:
@@ -198,6 +206,8 @@ class SpikeSelector:
         self.plasticity.clear_eligibility()
 
     def reinforce(self, reward: float, now: float) -> dict[str, object]:
+        if not self.plasticity_enabled:
+            return self.plasticity.diagnostics()
         return self.plasticity.apply_reward(reward, now)
 
     def discard_eligibility(self) -> None:
@@ -260,14 +270,18 @@ def embodied_progress_reward(
 
 class MotorController:
     def __init__(
-        self, mode: str, gate_config: SafetyGateConfig | None = None
+        self,
+        mode: str,
+        gate_config: SafetyGateConfig | None = None,
+        *,
+        plasticity_enabled: bool = True,
     ) -> None:
         if mode not in MODES:
             raise ValueError(f"Unknown mode: {mode}")
         self.mode = mode
         self.models = {"base": BodyModel()}
         self.zone = "base"
-        self.network = SpikeSelector()
+        self.network = SpikeSelector(plasticity_enabled=plasticity_enabled)
         self.gate = SafetyGate(
             gate_config or SafetyGateConfig(minimum_obstacle_distance_m=SAFE_MARGIN)
         )
@@ -393,7 +407,7 @@ class MotorController:
             self.feedback = self.model.observe(
                 previous_observation, observation, self._applied, adapt=self.mode != "fixed"
             )
-            if self.mode == "adaptive-spiking":
+            if self.mode == "adaptive-spiking" and self.network.plasticity_enabled:
                 reward = embodied_progress_reward(
                     previous_observation, observation, previous_action
                 )
