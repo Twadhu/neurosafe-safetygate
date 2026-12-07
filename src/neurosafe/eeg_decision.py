@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from math import isclose, isfinite
 from typing import Literal
 
-
 MotorAction = Literal["HOLD", "LEFT", "RIGHT"]
 
 
