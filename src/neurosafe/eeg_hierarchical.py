@@ -457,7 +457,7 @@ def run_hierarchical_benchmark(
         if set(np.unique(y_selection)) != set(CLASSES):
             raise ValueError(f"model-selection participants lack a class in fold {held_out}")
         if set(np.unique(y_calibration)) != set(CLASSES):
-            raise ValueError(f"calibration participant lacks a class in fold {held_out}")
+            raise ValueError(f"calibration participants lack a class in fold {held_out}")
 
         single_name, single_score = _select_model(
             factories, x_fit, y_fit, x_selection, y_selection,
@@ -707,8 +707,8 @@ def run_hierarchical_benchmark(
             class_names[index]: int(np.sum(y == index)) for index in CLASSES
         },
         "evaluation": (
-            "Leave-one-participant-out outer test; two separate model-selection participants; "
-            "one independent threshold-calibration participant per fold"
+            "Leave-one-participant-out outer test; two model-selection participants; "
+            "two separate threshold-calibration participants per fold"
         ),
         "feature_profile": feature_profile,
         "feature_count": int(x.shape[1]),
