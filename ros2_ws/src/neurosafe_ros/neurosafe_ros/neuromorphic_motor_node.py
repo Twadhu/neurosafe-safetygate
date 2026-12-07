@@ -16,7 +16,12 @@ from std_msgs.msg import Bool, String
 from neurosafe.embodied.controller import MotorController
 from neurosafe.embodied.world import Observation, Pose
 from neurosafe.models import Command, Prediction, RobotContext
-from neurosafe.robot_simulator import CircleObstacle
+from neurosafe.ros_adapter import (
+    LidarFrame,
+    parse_lidar_frame,
+    pose_from_quaternion,
+    project_lidar_obstacles,
+)
 from neurosafe.safety_gate import SafetyGate, SafetyGateConfig
 
 
@@ -44,11 +49,10 @@ class NeuromorphicMotorNode(Node):
             float(self.get_parameter("goal_y").value),
         )
         self.pose: Pose | None = None
-        self.scan: LaserScan | None = None
+        self.lidar_frame: LidarFrame | None = None
         self.odom_received_at: float | None = None
         self.scan_received_at: float | None = None
         self.closest_obstacle: float | None = None
-        self.scan_valid = False
         self.emergency_stop = False
         self.intent = Command.STOP
         self.intent_speed_scale = 0.0
@@ -83,61 +87,41 @@ class NeuromorphicMotorNode(Node):
     def on_odom(self, message: Odometry) -> None:
         position = message.pose.pose.position
         orientation = message.pose.pose.orientation
-        values = (
-            position.x,
-            position.y,
-            orientation.x,
-            orientation.y,
-            orientation.z,
-            orientation.w,
-        )
-        norm = math.sqrt(
-            orientation.x**2
-            + orientation.y**2
-            + orientation.z**2
-            + orientation.w**2
-        )
-        if not all(math.isfinite(value) for value in values) or norm < 1e-6:
+        try:
+            self.pose = pose_from_quaternion(
+                position.x,
+                position.y,
+                orientation.x,
+                orientation.y,
+                orientation.z,
+                orientation.w,
+            )
+        except ValueError as exc:
             self.pose = None
             self.odom_received_at = None
+            self.latest_gate_error = f"invalid_odometry: {exc}"
+            self.get_logger().error(self.latest_gate_error)
             return
-
-        qx = orientation.x / norm
-        qy = orientation.y / norm
-        qz = orientation.z / norm
-        qw = orientation.w / norm
-        sin_yaw = 2.0 * (qw * qz + qx * qy)
-        cos_yaw = 1.0 - 2.0 * (qy * qy + qz * qz)
-        self.pose = Pose(float(position.x), float(position.y), math.atan2(sin_yaw, cos_yaw))
         self.odom_received_at = time.monotonic()
 
     def on_scan(self, message: LaserScan) -> None:
-        self.scan = message
         self.scan_received_at = time.monotonic()
-        metadata = (
-            message.range_min,
-            message.range_max,
-            message.angle_min,
-            message.angle_increment,
-        )
-        if (
-            not all(math.isfinite(value) for value in metadata)
-            or not message.ranges
-            or message.range_min < 0
-            or message.range_max <= message.range_min
-        ):
-            self.scan_valid = False
+        try:
+            self.lidar_frame = parse_lidar_frame(
+                message.ranges,
+                angle_min=message.angle_min,
+                angle_increment=message.angle_increment,
+                range_min=message.range_min,
+                range_max=message.range_max,
+            )
+        except ValueError as exc:
+            self.lidar_frame = None
             self.closest_obstacle = None
+            self.latest_gate_result = None
+            self.latest_gate_error = f"invalid_lidar_scan: {exc}"
+            self.get_logger().error(self.latest_gate_error)
             return
-
-        self.scan_valid = True
-        valid = [
-            float(distance)
-            for distance in message.ranges
-            if math.isfinite(distance)
-            and message.range_min <= distance <= message.range_max
-        ]
-        self.closest_obstacle = min(valid) if valid else float(message.range_max)
+        self.closest_obstacle = self.lidar_frame.closest_range_m
 
     def on_emergency(self, message: Bool) -> None:
         self.emergency_stop = bool(message.data)
@@ -185,59 +169,56 @@ class NeuromorphicMotorNode(Node):
         self.intent_speed_scale = result.speed_scale
         self.intent_received_at = time.monotonic()
 
-    def obstacles_from_scan(self) -> tuple[CircleObstacle, ...]:
-        if self.pose is None or self.scan is None:
+    def obstacles_from_scan(self):
+        if self.pose is None or self.lidar_frame is None:
             return ()
-
-        scan = self.scan
-        pose = self.pose
-        sensor_x = pose.x + 0.28 * math.cos(pose.heading)
-        sensor_y = pose.y + 0.28 * math.sin(pose.heading)
-        maximum_distance = min(float(scan.range_max), 3.0)
-        stride = max(1, len(scan.ranges) // 30)
-        obstacles: dict[tuple[int, int], CircleObstacle] = {}
-
-        for index in range(0, len(scan.ranges), stride):
-            distance = float(scan.ranges[index])
-            if (
-                not math.isfinite(distance)
-                or distance < max(float(scan.range_min), 0.10)
-                or distance >= maximum_distance
-            ):
-                continue
-            angle = pose.heading + float(scan.angle_min) + index * float(
-                scan.angle_increment
-            )
-            x = sensor_x + distance * math.cos(angle)
-            y = sensor_y + distance * math.sin(angle)
-            key = (round(x * 10), round(y * 10))
-            obstacles[key] = CircleObstacle(key[0] / 10, key[1] / 10, 0.12)
-
-        return tuple(obstacles[key] for key in sorted(obstacles))
+        return project_lidar_obstacles(self.lidar_frame, self.pose)
 
     def control_tick(self) -> None:
         now = time.monotonic()
         if (
             self.pose is None
-            or self.scan is None
-            or not self.scan_valid
+            or self.lidar_frame is None
             or self.odom_received_at is None
             or self.scan_received_at is None
         ):
+            if self.lidar_frame is None and self.scan_received_at is not None:
+                reason = self.latest_gate_error or "invalid_lidar_scan"
+            elif self.pose is None and self.odom_received_at is None and self.latest_gate_error.startswith("invalid_odometry"):
+                reason = self.latest_gate_error
+            else:
+                reason = "waiting_for_robot_sensors"
+            self.intent = Command.STOP
+            self.intent_speed_scale = 0.0
+            self.latest_gate_result = None
             action = self.motor.step(None, self.goal, now, intent=Command.STOP)
-            self.publish_action(action, "waiting_for_robot_sensors")
+            self.publish_action(action, reason)
             return
 
         observation_time = min(self.odom_received_at, self.scan_received_at)
         if now - observation_time > 0.31:
+            self.intent = Command.STOP
+            self.intent_speed_scale = 0.0
+            self.latest_gate_result = None
             action = self.motor.step(None, self.goal, now, intent=Command.STOP)
             self.publish_action(action, "stale_robot_sensors")
+            return
+
+        try:
+            obstacles = self.obstacles_from_scan()
+        except ValueError as exc:
+            self.intent = Command.STOP
+            self.intent_speed_scale = 0.0
+            self.latest_gate_result = None
+            self.latest_gate_error = f"invalid_lidar_geometry: {exc}"
+            action = self.motor.step(None, self.goal, now, intent=Command.STOP)
+            self.publish_action(action, self.latest_gate_error)
             return
 
         observation = Observation(
             timestamp=observation_time,
             pose=self.pose,
-            obstacles=self.obstacles_from_scan(),
+            obstacles=obstacles,
             emergency_stop=self.emergency_stop,
             floor_zone="base",
         )
@@ -300,8 +281,34 @@ class NeuromorphicMotorNode(Node):
                 "angular_z_radps": velocity.angular.z,
                 "input_speed_scale": self.intent_speed_scale,
                 "closest_obstacle_m": self.closest_obstacle,
+                "lidar_valid_beams": (
+                    self.lidar_frame.valid_beams if self.lidar_frame is not None else 0
+                ),
+                "lidar_total_beams": (
+                    self.lidar_frame.total_beams if self.lidar_frame is not None else 0
+                ),
+                "lidar_valid_fraction": (
+                    self.lidar_frame.valid_beams / self.lidar_frame.total_beams
+                    if self.lidar_frame is not None else 0.0
+                ),
+                "scan_age_s": (
+                    round(time.monotonic() - self.scan_received_at, 4)
+                    if self.scan_received_at is not None else None
+                ),
+                "odometry_age_s": (
+                    round(time.monotonic() - self.odom_received_at, 4)
+                    if self.odom_received_at is not None else None
+                ),
+                "eeg_age_s": (
+                    round(time.monotonic() - self.intent_received_at, 4)
+                    if self.intent_received_at is not None else None
+                ),
+                "eeg_confidence": gate.confidence if gate is not None else None,
+                "eeg_entropy": gate.entropy if gate is not None else None,
                 "spiking_updates": self.motor.network.updates,
+                "spiking_events": self.motor.network.events,
                 "spikes": self.motor.network.spikes,
+                "body_model_updates": self.motor.model.updates,
                 "body_forward_gain": self.motor.model.forward,
                 "body_turn_gain": self.motor.model.turn,
             }
