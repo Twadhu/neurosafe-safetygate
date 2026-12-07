@@ -87,3 +87,17 @@ mode rather than presenting the gate as infallible.
   physical sensor models.
 - Hardware use requires an independently reviewed actuator adapter, watchdog, emergency stop,
   measured braking limits and a suitable validation protocol.
+
+
+## Hierarchical EEG decoder research extension
+
+The repository now includes a separate two-stage research decoder:
+
+1. A motion detector estimates REST versus movement.
+2. A direction decoder estimates LEFT versus RIGHT only when movement is accepted.
+
+The model search compares regularised logistic regression, RBF SVM and shrinkage LDA. Feature extraction uses 8-13 Hz and 13-30 Hz motor-cortex log-variance across three temporal windows, plus hemispheric contrasts where the relevant channels exist. The continuous PhysioNet loader filters each run before cutting cue-aligned windows. The MILimbEEG path uses its own dataset loader and remains a separate experiment.
+
+For each held-out participant, two other participants are reserved for model selection, one different participant is reserved for threshold calibration, and all remaining participants are used for fitting. The held-out participant is never used for fitting, model selection or threshold selection. The motion threshold is constrained by a declared false-motion budget; the direction threshold is constrained by a declared wrong-direction budget. A single-stage model is evaluated on the same outer participants as a reference.
+
+The final research artifact is refit on all selected participants after evaluation. It does not contain a deployment threshold. Both thresholds must be recalibrated on independent participants before any online experiment. This protocol is still offline and cue-aligned, not continuous EEG decoding or physical-robot validation.
