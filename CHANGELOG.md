@@ -17,6 +17,8 @@
   quality, with outlier rejection and a recalibration-required state.
 - Add an explicit HOLD-first EEG decision layer with independent movement and direction
   thresholds, signal-quality and recalibration vetoes, and exported decision reasons.
+- Add a per-window EEG amplitude/flatline screen, exclude poor-quality trials from training and
+  calibration, and force HOLD on poor-quality held-out trials with participant-level reporting.
 - Calibrate operating thresholds against the worst calibration participant rather than only
   the mean, and report worst-participant held-out risk and minimum movement coverage.
 - Feed the gate-approved quantised LEFT / RIGHT EEG rate into the preferred motor-candidate
