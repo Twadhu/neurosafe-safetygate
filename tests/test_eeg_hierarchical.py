@@ -6,7 +6,7 @@ import pytest
 from neurosafe import eeg_hierarchical as eh
 
 
-def synthetic_trials(subjects=7, trials_per_class=6, seed=29):
+def synthetic_trials(subjects=8, trials_per_class=6, seed=29):
     rng = np.random.default_rng(seed)
     class_centres = np.asarray(
         [
@@ -77,8 +77,9 @@ def test_subject_roles_are_disjoint_and_cover_every_trial():
             for i, left in enumerate(role_sets)
             for right in role_sets[i + 1 :]
         )
-        assert held_out not in set(fit) | set(selection) | {calibration}
+        assert held_out not in set(fit) | set(selection) | set(calibration)
         assert len(selection) == 2
+        assert len(calibration) == 2
         assert np.all(np.sum(np.stack(masks).astype(int), axis=0) == 1)
         seen.append(held_out)
     assert seen == list(range(1, 9))
@@ -186,7 +187,7 @@ def test_threshold_helpers_validate_shapes_ranges_and_probabilities():
 
 
 def test_probability_and_origin_helpers_cover_supported_forms():
-    features, labels, _groups, _origins = synthetic_trials(subjects=7)
+    features, labels, _groups, _origins = synthetic_trials(subjects=8)
     deps = eh._dependencies()
     model = deps["factories"]["logistic_c_0.3"]().fit(features, labels)
     probabilities = eh._class_probability(model, features[:3], 1)
@@ -199,7 +200,7 @@ def test_probability_and_origin_helpers_cover_supported_forms():
 
 
 def test_hierarchical_benchmark_rejects_misaligned_and_incomplete_data(tmp_path):
-    features, labels, groups, origins = synthetic_trials(subjects=7)
+    features, labels, groups, origins = synthetic_trials(subjects=8)
     with pytest.raises(ValueError, match="finite two-dimensional"):
         eh.run_hierarchical_benchmark(
             np.asarray([1.0]), labels, groups, origins, tmp_path,
@@ -232,7 +233,7 @@ def test_hierarchical_benchmark_rejects_misaligned_and_incomplete_data(tmp_path)
 def test_hierarchical_benchmark_trains_tests_and_saves_models(tmp_path):
     pytest.importorskip("sklearn")
     pytest.importorskip("joblib")
-    features, labels, groups, origins = synthetic_trials(subjects=7)
+    features, labels, groups, origins = synthetic_trials(subjects=8)
     result = eh.run_hierarchical_benchmark(
         features,
         labels,
@@ -243,7 +244,7 @@ def test_hierarchical_benchmark_trains_tests_and_saves_models(tmp_path):
         task="REST_LEFT_RIGHT",
     )
     assert result["trials"] == len(labels)
-    assert len(result["subjects"]) == 7
+    assert len(result["subjects"]) == 8
     assert result["feature_count"] == features.shape[1]
     assert set(result["comparison"]) == {"single", "hierarchical"}
     assert result["comparison"]["hierarchical"]["motion_coverage"]["mean"] > 0.0
@@ -258,7 +259,7 @@ def test_hierarchical_benchmark_trains_tests_and_saves_models(tmp_path):
 
 
 def test_hierarchical_benchmark_rejects_invalid_trial_labels(tmp_path):
-    features, labels, groups, origins = synthetic_trials(subjects=7)
+    features, labels, groups, origins = synthetic_trials(subjects=8)
     labels[0] = 9
     with pytest.raises(ValueError, match="labels 0=REST"):
         eh.run_hierarchical_benchmark(
@@ -267,7 +268,7 @@ def test_hierarchical_benchmark_rejects_invalid_trial_labels(tmp_path):
 
 
 def test_physionet_wrapper_uses_the_requested_task(monkeypatch, tmp_path):
-    features, labels, groups, origins = synthetic_trials(subjects=7)
+    features, labels, groups, origins = synthetic_trials(subjects=8)
     captured = {}
 
     monkeypatch.setattr(
@@ -282,7 +283,7 @@ def test_physionet_wrapper_uses_the_requested_task(monkeypatch, tmp_path):
 
     monkeypatch.setattr(eh, "run_hierarchical_benchmark", fake_runner)
     result = eh.run_physionet_hierarchical_benchmark(
-        range(1, 8), task="longitudinal", data_dir=tmp_path, output_dir=tmp_path / "out"
+        range(1, 9), task="longitudinal", data_dir=tmp_path, output_dir=tmp_path / "out"
     )
     assert result["task"] == "longitudinal"
     assert captured["class_names"] == ("HOLD", "FORWARD", "REVERSE")
@@ -293,9 +294,9 @@ def test_physionet_wrapper_uses_the_requested_task(monkeypatch, tmp_path):
 def test_milimbeeg_wrapper_extracts_features_and_maps_actions(monkeypatch, tmp_path):
     from neurosafe import milimbeeg_dataset
 
-    epochs = np.ones((12, 16, 500))
-    labels = np.tile([0, 1, 2], 4)
-    groups = np.repeat([1, 2, 3, 4], 3)
+    epochs = np.ones((24, 16, 500))
+    labels = np.tile([0, 1, 2], 8)
+    groups = np.repeat(np.arange(1, 9), 3)
     origins = [{"participant": int(group)} for group in groups]
     captured = {}
 
@@ -315,7 +316,9 @@ def test_milimbeeg_wrapper_extracts_features_and_maps_actions(monkeypatch, tmp_p
         return {"dataset": kwargs["dataset"]}
 
     monkeypatch.setattr(eh, "run_hierarchical_benchmark", fake_runner)
-    result = eh.run_milimbeeg_hierarchical_benchmark([1, 2, 3, 4], tmp_path, tmp_path / "out")
+    result = eh.run_milimbeeg_hierarchical_benchmark(
+        range(1, 9), tmp_path, tmp_path / "out"
+    )
     assert result["dataset"] == "MILimbEEG / NEMAR nm000328"
     assert captured["class_names"] == (
         "HOLD",
