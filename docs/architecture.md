@@ -24,7 +24,10 @@ flowchart TD
 ```
 
 The action selector chooses among candidate motor skills. The body model adapts its translation
-and turning gains from the motion that was actually applied and independent pose feedback. The
+and turning gains from the motion that was actually applied and independent pose feedback. In
+adaptive-spiking mode, a separate reward-modulated eligibility-trace learner adjusts bounded
+motor-skill weights from measured waypoint progress and heading alignment. It learns only after
+fresh odometry and an executed or restricted action; safety stops discard pending traces. The
 SafetyGate remains outside the adaptive controller: it rejects invalid or stale observations,
 checks emergency-stop state and swept obstacle clearance, and can restrict speed. Its decision
 is logged independently of the selector.
