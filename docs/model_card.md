@@ -101,3 +101,18 @@ The model search compares regularised logistic regression, RBF SVM and shrinkage
 For each held-out participant, two other participants are reserved for model selection, two different participants are reserved for threshold calibration, and all remaining participants are used for fitting. The held-out participant is never used for fitting, model selection or threshold selection. The motion threshold is constrained by a declared false-motion budget; the direction threshold is constrained by a declared wrong-direction budget. A single-stage model is evaluated on the same outer participants as a reference.
 
 The final research artifact is refit on all selected participants after evaluation. It does not contain a deployment threshold. Both thresholds must be recalibrated on independent participants before any online experiment. This protocol is still offline and cue-aligned, not continuous EEG decoding or physical-robot validation.
+
+
+## REST baseline personalization and drift adaptation
+
+The hierarchical benchmark can optionally normalize each participant's feature vectors relative
+to a small, explicitly REST-labelled calibration block. The first five (or user-selected number
+of) REST trials are used to estimate a robust median and MAD scale, then excluded from all scored
+data. This is a calibration-assisted experiment and must be compared against the zero-shot
+configuration on the same participants.
+
+The `RestBaselineAdapter` supports bounded online baseline updates only when REST is externally
+confirmed and an independent signal-quality check passes. It rejects poor-quality and extreme
+outlier samples, limits the update step, and requests recalibration after persistent baseline
+displacement. It must not update from its own predicted REST labels alone. This is a research
+preprocessing utility, not a complete online EEG decoder or certified robot controller.
