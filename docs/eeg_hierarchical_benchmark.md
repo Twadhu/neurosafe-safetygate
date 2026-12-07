@@ -51,7 +51,7 @@ For each outer leave-one-participant-out fold:
 
 - Fit participants train all candidate models.
 - Two different participants are reserved for model-family selection.
-- A fourth, separate participant calibrates the operating thresholds.
+- Two further, separate participants calibrate the operating thresholds.
 - The held-out participant is used once for the final test.
 
 At least eight participants are required. Twenty or more are recommended for a broader pilot.
@@ -60,7 +60,7 @@ in fit, model selection, calibration and test roles within a fold.
 
 ## Safety-oriented threshold calibration
 
-The motion detector threshold is selected on the calibration participant to maximise movement
+The motion detector threshold is selected across the two calibration participants to maximise movement
 recall while keeping false motion on REST at or below the declared limit (default 10%).
 
 The direction threshold is calibrated separately to maximise accepted direction coverage while
@@ -71,7 +71,7 @@ These are research operating targets, not certified safety limits. A low error r
 holding every trial is not a useful result, so every report includes coverage, held-motion rate,
 false movement and wrong-direction rates together.
 
-The single-stage reference is calibrated on the same calibration participant using the same
+The single-stage reference is calibrated on the same two calibration participants using the same
 false-motion budget. Both policies are then evaluated on the exact same held-out participant.
 
 ## Run the experiments
