@@ -14,7 +14,7 @@ from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool, String
 
 from neurosafe.embodied.controller import MotorController
-from neurosafe.embodied.world import Observation, Pose
+from neurosafe.embodied.world import RADIUS, Observation, Pose
 from neurosafe.models import Command, Prediction, RobotContext
 from neurosafe.ros_adapter import (
     LidarFrame,
@@ -23,6 +23,14 @@ from neurosafe.ros_adapter import (
     project_lidar_obstacles,
 )
 from neurosafe.safety_gate import SafetyGate, SafetyGateConfig
+
+
+# SDF footprint includes the 0.55 m wheel-to-wheel envelope, not only the base_link box.
+GAZEBO_FOOTPRINT_LENGTH_M = 0.55
+GAZEBO_FOOTPRINT_WIDTH_M = 0.55
+GAZEBO_LIDAR_POINT_INFLATION_M = (
+    math.hypot(GAZEBO_FOOTPRINT_LENGTH_M / 2, GAZEBO_FOOTPRINT_WIDTH_M / 2) - RADIUS
+)
 
 
 class NeuromorphicMotorNode(Node):
@@ -172,7 +180,11 @@ class NeuromorphicMotorNode(Node):
     def obstacles_from_scan(self):
         if self.pose is None or self.lidar_frame is None:
             return ()
-        return project_lidar_obstacles(self.lidar_frame, self.pose)
+        return project_lidar_obstacles(
+            self.lidar_frame,
+            self.pose,
+            obstacle_radius_m=GAZEBO_LIDAR_POINT_INFLATION_M,
+        )
 
     def control_tick(self) -> None:
         now = time.monotonic()
