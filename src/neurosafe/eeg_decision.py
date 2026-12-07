@@ -1,4 +1,4 @@
-""""Explicit selective decision layer for hierarchical EEG motor intent."""
+"""Explicit selective decision layer for hierarchical EEG motor intent."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
