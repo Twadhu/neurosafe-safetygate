@@ -309,6 +309,7 @@ class NeuromorphicMotorNode(Node):
             for label, value in probabilities.items()
         }
         network = self.motor.network
+        plasticity = network.plasticity.diagnostics()
         candidate_scores = (
             dict(action.scores)
             if action is not None and action.scores
@@ -331,6 +332,14 @@ class NeuromorphicMotorNode(Node):
             "input_rate_code": rate_code_probabilities(probabilities),
             "gated_intent_rate": self.intent_rate_code,
             "candidate_scores": candidate_scores,
+            "weighted_candidate_scores": dict(network.last_weighted_scores),
+            "synaptic_weights": plasticity["weights"],
+            "eligibility_traces": plasticity["eligibility"],
+            "last_motor_reward": plasticity["last_reward"],
+            "plasticity_updates": plasticity["update_count"],
+            "plasticity_positive_updates": plasticity["positive_update_count"],
+            "plasticity_negative_updates": plasticity["negative_update_count"],
+            "plasticity_last_updated_skills": plasticity["last_updated_skills"],
             "encoded_candidate_levels": dict(network.encoded),
             "membrane_potentials": dict(network.potential),
             "fired_neurons": list(network.last_fired),
@@ -422,6 +431,8 @@ class NeuromorphicMotorNode(Node):
                 "spiking_updates": self.motor.network.updates,
                 "spiking_events": self.motor.network.events,
                 "spikes": self.motor.network.spikes,
+                "plasticity_updates": self.motor.network.plasticity.update_count,
+                "last_motor_reward": self.motor.network.plasticity.last_reward,
                 "body_model_updates": self.motor.model.updates,
                 "body_forward_gain": self.motor.model.forward,
                 "body_turn_gain": self.motor.model.turn,
@@ -461,6 +472,8 @@ class NeuromorphicMotorNode(Node):
                 "spiking_updates": self.motor.network.updates,
                 "spiking_events": self.motor.network.events,
                 "spikes": self.motor.network.spikes,
+                "plasticity_updates": self.motor.network.plasticity.update_count,
+                "last_motor_reward": self.motor.network.plasticity.last_reward,
                 "eeg_gate_reasons": [reason],
                 "neural_activity": self.neural_activity_payload(),
                 "linear_x_mps": 0.0,
