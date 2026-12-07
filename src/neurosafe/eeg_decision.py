@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from math import isfinite
+from math import isclose, isfinite
 from typing import Literal
-
-import numpy as np
 
 
 MotorAction = Literal["HOLD", "LEFT", "RIGHT"]
@@ -22,7 +21,7 @@ class MotorIntentDecision:
 
 def decide_hierarchical_intent(
     motion_probability: float,
-    direction_probabilities: tuple[float, float] | list[float] | np.ndarray,
+    direction_probabilities: Sequence[float],
     *,
     motion_threshold: float,
     direction_threshold: float,
@@ -35,12 +34,15 @@ def decide_hierarchical_intent(
     validate sensor freshness, obstacles, communications, emergency stop and actuator limits.
     """
 
-    direction = np.asarray(direction_probabilities, dtype=float)
-    if direction.shape != (2,) or not np.isfinite(direction).all():
+    try:
+        direction = tuple(float(value) for value in direction_probabilities)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("direction_probabilities must be a finite LEFT/RIGHT vector") from exc
+    if len(direction) != 2 or not all(isfinite(value) for value in direction):
         raise ValueError("direction_probabilities must be a finite LEFT/RIGHT vector")
-    if np.any((direction < 0) | (direction > 1)):
+    if any(not 0 <= value <= 1 for value in direction):
         raise ValueError("direction probabilities must be in [0, 1]")
-    if not np.isclose(direction.sum(), 1.0, atol=1e-5):
+    if not isclose(sum(direction), 1.0, abs_tol=1e-5):
         raise ValueError("direction probabilities must sum to 1")
     if not isfinite(motion_probability) or not 0 <= motion_probability <= 1:
         raise ValueError("motion_probability must be finite and in [0, 1]")
@@ -49,7 +51,7 @@ def decide_hierarchical_intent(
     if not 0 <= direction_threshold <= 1.01:
         raise ValueError("direction_threshold must be in [0, 1.01]")
 
-    confidence = float(np.max(direction))
+    confidence = max(direction)
     if not signal_quality_ok:
         return MotorIntentDecision(
             "HOLD", "signal_quality_rejected", motion_probability, confidence
