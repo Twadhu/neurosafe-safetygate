@@ -13,7 +13,10 @@ from .eeg_pipeline import (
     run_model_benchmark,
     train_subject_model,
 )
-from .embodied.experiment import benchmark as benchmark_embodied
+from .embodied.experiment import (
+    benchmark as benchmark_embodied,
+    plasticity_ablation as run_plasticity_ablation,
+)
 from .embodied.world import SCENES
 from .hand_selection import run_bciciv2a_hand_selection
 from .hand_simulator import run_hand_demo
@@ -63,6 +66,19 @@ def main() -> None:
     embodied.add_argument("--scene", choices=SCENES, action="append")
     embodied.add_argument("--seed", type=int, action="append")
     embodied.add_argument("--output", type=Path, help="Write the JSON report to this file")
+
+    ablation = subparsers.add_parser(
+        "embodied-ablation",
+        help="Compare adaptive-spiking motor learning with plasticity enabled and disabled",
+    )
+    ablation.add_argument("--scene", choices=SCENES, action="append")
+    ablation.add_argument("--seed", type=int, action="append")
+    ablation.add_argument(
+        "--output",
+        type=Path,
+        default=Path("artifacts/embodied_plasticity_ablation.json"),
+        help="Write the paired ablation report to this file",
+    )
 
     hand = subparsers.add_parser(
         "hand-demo",
@@ -176,6 +192,15 @@ def main() -> None:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(output + "\n", encoding="utf-8")
         print(output)
+    elif args.command == "embodied-ablation":
+        result = run_plasticity_ablation(
+            tuple(args.scene or SCENES), tuple(args.seed or [42])
+        )
+        output = json.dumps(result, indent=2)
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(output + "\\n", encoding="utf-8")
+        print(output)
+        print(f"Plasticity ablation report: {args.output.resolve()}")
     elif args.command == "hand-demo":
         records = run_hand_demo(args.output)
         print(json.dumps([record.__dict__ for record in records], indent=2))
