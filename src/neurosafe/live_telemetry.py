@@ -208,6 +208,7 @@ class LiveTelemetryBuffer:
                 "linear_x_mps",
                 "angular_z_radps",
                 "closest_obstacle_m",
+                "swept_clearance_m",
                 "lidar_valid_fraction",
             )
             row: dict[str, typing.Any] = {
@@ -216,6 +217,14 @@ class LiveTelemetryBuffer:
                 "motor_skill": payload.get("motor_skill", "unknown"),
                 "eeg_gate_decision": payload.get("eeg_gate_decision", "unknown"),
                 "motor_decision": payload.get("motor_decision", "unknown"),
+                "motion_gate_decision": payload.get(
+                    "motion_gate_decision", payload.get("motor_decision", "unknown")
+                ),
+                "motion_gate_reason": payload.get(
+                    "motion_gate_reason", payload.get("motor_reason", "")
+                ),
+                "eeg_gate_reasons": payload.get("eeg_gate_reasons", []),
+                "neural_activity": payload.get("neural_activity", {}),
             }
             row.update({key: _finite(payload.get(key)) for key in fields})
             self._history.append(row)
