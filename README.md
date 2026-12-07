@@ -134,7 +134,7 @@ physical performance, CPU cost and energy use require separate measurements.
 | --- | --- |
 | Embodied mobile robot | [Simulator](app/embodied_simulator.py) and [design guide](docs/embodied_control.md) |
 | Confidence-aware command filtering | [SafetyGate](src/neurosafe/safety_gate.py), [Safety Intelligence Lab](app/pages/02_Safety_Intelligence_Lab.py), and the [evaluation protocol](docs/safety_intelligence_lab.md) |
-| Recorded EEG replay | [EEG feature and decoding pipeline](src/neurosafe/eeg_commands.py), [hierarchical training](src/neurosafe/eeg_hierarchical.py), [SafetyGate replay adapter](src/neurosafe/eeg_replay.py), and the [offline EEG protocol](docs/eeg_command_benchmark.md) |
+| Recorded EEG replay | [EEG feature and decoding pipeline](src/neurosafe/eeg_commands.py), [hierarchical training](src/neurosafe/eeg_hierarchical.py), [REST adaptation](src/neurosafe/eeg_adaptation.py), [selective decision policy](src/neurosafe/eeg_decision.py), [SafetyGate replay adapter](src/neurosafe/eeg_replay.py), and the [offline EEG protocol](docs/eeg_command_benchmark.md) |
 | 3D embodied robot | [ROS 2 and Gazebo world](ros2_ws/src/neurosafe_ros/worlds/neurosafe_world.sdf), [replay node](ros2_ws/src/neurosafe_ros/neurosafe_ros/eeg_replay_node.py), and the [3D replay guide](docs/ros2_gazebo.md) |
 | Supplementary upper-limb interfaces | [Upper-limb research branch](https://github.com/Twadhu/neurosafe-safetygate/tree/research/upper-limb-interfaces) |
 
