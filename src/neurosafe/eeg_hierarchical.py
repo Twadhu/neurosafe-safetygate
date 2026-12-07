@@ -743,7 +743,7 @@ def run_hierarchical_benchmark(
                 "direction": final_direction_name,
             },
             "thresholds": None,
-            "fit_quality_approved_trials": int(len(final_y)),
+            "fit_quality_approved_trials": len(final_y),
             "rest_baseline_calibration": {
                 "method": baseline_metadata["method"],
                 "rest_trials_per_subject": rest_baseline_trials,
