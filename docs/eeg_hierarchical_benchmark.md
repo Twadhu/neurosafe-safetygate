@@ -141,3 +141,13 @@ session drift, physical-robot performance, medical benefit or certified safety.
 
 The real-data result must be generated and reviewed before making a performance claim. Synthetic
 unit-test fixtures only validate the software protocol; they are not EEG training results.
+
+
+## Signal-quality handling
+
+The feature loaders attach a per-window amplitude/flatline quality flag. Poor-quality windows
+are excluded from model fitting, model selection, threshold calibration and REST baseline
+calibration. In the held-out test stream they remain visible but the decision layer returns HOLD.
+The default heuristic flags channels below 0.5 microvolts or above 250 microvolts peak-to-peak
+and rejects a window if more than 25% of selected channels are flagged. These values are
+configurable in the quality-screen function and are not universal EEG standards.
