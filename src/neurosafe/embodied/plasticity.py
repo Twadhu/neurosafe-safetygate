@@ -76,7 +76,7 @@ class RewardModulatedPlasticity:
         """Apply one bounded outcome signal to recently active skill channels."""
 
         if isinstance(reward, bool):
-            raise ValueError("reward must be finite and in [-1, 1]")
+            raise TypeError("reward must be finite and in [-1, 1]")
         try:
             value = float(reward)
         except (TypeError, ValueError, OverflowError) as exc:
