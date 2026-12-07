@@ -5,7 +5,8 @@ experiment in the Safety Intelligence Lab into the repository's 3D Gazebo world.
 software path is:
 
 `PhysioNet EDF → MNE preprocessing → participant-disjoint EEG model → REST / LEFT / RIGHT
-probabilities → ROS 2 replay node → SafetyGate + Gazebo lidar → /cmd_vel → 3D robot`.
+probabilities → ROS 2 replay node → EEG SafetyGate → spiking motor selector + adaptive body
+model → motion SafetyGate + Gazebo lidar / odometry → /cmd_vel → 3D robot`.
 
 The replay uses authentic, prerecorded EEG model outputs. Gazebo supplies a separate,
 simulated lidar stream. This is an offline software-in-the-loop demonstration, not live EEG
@@ -69,16 +70,19 @@ ros2 launch neurosafe_ros neurosafe_gazebo.launch.py \
   loop_replay:=false
 ```
 
-The launch starts Gazebo, bridges its lidar and velocity topics, starts SafetyGate, and then
-starts EEG replay after the world has initialized. Each row is published at 0.4-second
-intervals. This is a demonstration playback rate, not the original EEG sampling rate or
-the participant's real-time response latency.
+The launch starts Gazebo, bridges lidar, odometry and velocity topics, starts the neuromorphic
+motor node, and then starts EEG replay after the world has initialized. Each row is published
+at 0.4-second intervals. This is a demonstration playback rate, not the original EEG sampling
+rate or the participant's real-time response latency.
 
 - REST is mapped to STOP and produces zero velocity.
-- LEFT and RIGHT are steering commands. The shared controller adds cautious forward motion
-  only while the simulated lidar reports adequate clearance.
-- SafetyGate can restrict a command or stop it because of low confidence, high uncertainty,
-  a nearby obstacle, stale data, communication loss, or an emergency-stop signal.
+- LEFT and RIGHT bias the event-driven spiking selector toward available safe left/right arc
+  or pivot candidates. They do not bypass route planning or obstacle checks.
+- The adaptive body model updates its forward and turn gains from Gazebo odometry and the
+  movement actually applied.
+- The EEG SafetyGate can restrict or stop a prediction because of low confidence, high
+  uncertainty, a nearby obstacle, stale data or an emergency-stop signal. A second motion-level
+  check validates fresh odometry and swept obstacle clearance before publishing velocity.
 - At the end of the CSV, the replay node publishes an explicit STOP and ends by default.
   Set `loop_replay:=true` only when a repeating demonstration is wanted.
 
@@ -88,12 +92,14 @@ the participant's real-time response latency.
 |---|---|---|
 | `/neurosafe/eeg_prediction` | `std_msgs/String` | Recorded EEG probabilities and selected command |
 | `/scan` | `sensor_msgs/LaserScan` | Simulated Gazebo lidar |
+| `/odom` | `nav_msgs/Odometry` | Robot pose and motion feedback for the body model |
 | `/neurosafe/emergency_stop` | `std_msgs/Bool` | Independent manual stop input |
 | `/neurosafe/status` | `std_msgs/String` | SafetyGate decision, confidence and reasons |
 | `/cmd_vel` | `geometry_msgs/Twist` | Velocity command sent to the Gazebo robot |
 
-The replay node supports the current three-class lab export, including REST, and retains
-compatibility with older two-class CSV files containing `held_out_subject`,
+The replay node supports the current three-class lab export, including REST, and the
+neuromorphic motor node passes accepted LEFT / RIGHT intent into the spiking action selector.
+It retains compatibility with older two-class CSV files containing `held_out_subject`,
 `left_probability` and `right_probability`. The older format cannot express a REST class;
 use the three-class lab export for the full EEG-to-robot demonstration.
 
