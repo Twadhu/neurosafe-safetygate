@@ -127,9 +127,16 @@ neural counters, body-model adaptation, sensor freshness and a 3D digital-twin r
 
 The 3D view is reconstructed from the known Gazebo world geometry plus live odometry and LiDAR
 returns. It is not a Gazebo camera stream. The EEG panel displays the classifier's REST / LEFT /
-RIGHT probabilities, not raw EEG voltage traces. If the page reports that ROS 2 is unavailable,
-run Streamlit inside the sourced ROS 2 Jazzy Python environment. The dashboard and Gazebo nodes
-must share the same ROS domain and be able to discover one another over the network.
+RIGHT probabilities, not raw EEG voltage traces. The learning tab compares the body model's
+predicted forward/turn motion with the independent odometry measurement, and highlights the
+active low-gain context when the robot enters the amber zone.
+
+The ROS bridge uses the sensor-data QoS profile for LiDAR and odometry, then processes callbacks
+on a dedicated background executor thread so the Streamlit refresh loop does not need to spin
+ROS callbacks itself. The page separately reports missing or stale control/sensor streams. If
+the page reports that ROS 2 is unavailable, run Streamlit inside the sourced ROS 2 Jazzy Python
+environment. The dashboard and Gazebo nodes must share the same ROS domain and be able to
+discover one another over the network.
 
 ## 5. Inspect the ROS 2 topics
 
@@ -168,7 +175,8 @@ Gazebo model, so the shared controller's smaller circular body approximation is 
 cover the robot's circumscribed footprint before checking swept clearance.
 
 The /neurosafe/status message reports valid/total beam counts, sensor ages, EEG confidence and
-entropy, spiking events and spikes, and adaptive body-model updates. These are diagnostic
+entropy, spiking events and spikes, adaptive body-model updates, learned body gains, and the
+body model's predicted versus odometry-measured forward/turn motion. These are diagnostic
 telemetry values, not certified safety measurements.
 
 Inspect the live diagnostics from another terminal:
