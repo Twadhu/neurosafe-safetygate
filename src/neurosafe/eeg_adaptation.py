@@ -160,7 +160,11 @@ class RestBaselineAdapter:
             "rejected_update_count": self.rejected_update_count,
             "baseline_shift_score": self.baseline_shift_score,
             "recalibration_required": self.recalibration_required,
+            "learning_rate": self.learning_rate,
+            "maximum_step_scale": self.maximum_step_scale,
             "scale_floor": self.scale_floor,
+            "maximum_sample_drift": self.maximum_sample_drift,
+            "maximum_baseline_shift": self.maximum_baseline_shift,
         }
 
 
