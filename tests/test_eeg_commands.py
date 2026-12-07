@@ -37,6 +37,47 @@ def test_epoch_is_inside_cue_and_same_length_for_each_class():
     assert not list(ec.valid_windows([(0, 10, "T0"), (2, 2, "T1")], 10, 60))
 
 
+def test_multiscale_loader_extracts_temporal_motor_cortex_features(monkeypatch, tmp_path):
+    mne = pytest.importorskip("mne")
+    pytest.importorskip("scipy")
+    from mne.datasets import eegbci
+
+    channels = [
+        "FC3", "FC4", "C3", "C4", "Cz", "CP3", "CP4",
+        "FC1", "FC2", "CP1", "CP2", "FCz", "CPz",
+    ]
+    rng = np.random.default_rng(31)
+    raw = mne.io.RawArray(
+        rng.normal(0, 1e-6, (len(channels), 13 * 160)),
+        mne.create_info(channels, sfreq=160, ch_types=["eeg"] * len(channels)),
+        verbose="ERROR",
+    )
+    raw.set_annotations(
+        mne.Annotations(
+            onset=[0.0, 4.0, 8.0],
+            duration=[4.0, 4.0, 4.0],
+            description=["T0", "T1", "T2"],
+        )
+    )
+    monkeypatch.setattr(
+        eegbci,
+        "load_data",
+        lambda subject, runs, **kwargs: [tmp_path / f"run-{run}.edf" for run in runs],
+    )
+    monkeypatch.setattr(mne.io, "read_raw_edf", lambda *args, **kwargs: raw.copy())
+
+    features, labels, groups, origins = ec.load_multiscale_command_features(
+        [1], ec.TASKS["steering"], tmp_path
+    )
+
+    assert features.shape == (9, 96)
+    assert labels.tolist() == [0, 1, 2] * 3
+    assert np.all(groups == 1)
+    assert np.isfinite(features).all()
+    assert len(origins) == 9
+    assert origins[0] == {"participant": 1, "run": 4, "start_sample": 160}
+
+
 def test_participant_roles_and_outer_coverage(example):
     groups = example[2]
     seen = []
