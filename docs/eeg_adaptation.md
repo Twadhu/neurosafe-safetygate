@@ -132,3 +132,33 @@ reports quality exclusions by participant and the trial export retains the quali
 These are transparent engineering heuristics, not universal EEG standards. The screen does not
 detect every eye, muscle or line-noise artifact and does not replace a validated signal-quality
 pipeline or expert review. Its limits should be tuned and justified for the actual headset.
+
+
+## Multi-trial baseline and scale adaptation
+
+The adapter now also exposes `observe_rest_block` for controlled updates from a block of
+multiple REST feature vectors. Unlike the single-vector `observe_rest` method, this block method
+estimates both the robust centre and the robust dispersion:
+
+```text
+block_center = median(REST_features)
+block_scale  = max(1.4826 * MAD(REST_features), scale_floor)
+```
+
+The centre update is clipped to a fraction of the current scale. The scale update is performed
+in log space and is also bounded, preventing one block from abruptly changing the feature
+normalization. A scale ratio outside the configured range (4x by default, in either direction)
+is rejected and does not modify the adapter. Persistent centre displacement still requests
+recalibration.
+
+The block method requires at least the configured minimum number of REST trials, an external
+`confirmed_rest=True` signal, and an independent `quality_ok=True` decision. Every sample in
+the block must already have passed the quality screen. It never uses the model's predicted class
+as its own permission to learn.
+
+**Integration boundary:** this is an available adaptation API with unit tests. The current
+PhysioNet benchmark uses static few-shot REST calibration, and the ROS 2 replay node receives
+recorded classifier probabilities rather than raw EEG windows. The new block updater is not yet
+connected to a live EEG acquisition stream. A real-time integration must connect it to a
+validated headset stream, external REST confirmation and independent quality monitoring before
+it can be described as online EEG adaptation.
