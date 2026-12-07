@@ -231,3 +231,25 @@ without collisions or margin violations, mean completion time improves, and no s
 more than 5% slower than cold start. Otherwise it retains cold start. A separate five-seed
 final test compares the locked choice with cold start across all five scenes (50 missions).
 The 5% tolerance is an experimental design choice, not a safety certification.
+
+
+## Phase 2: predictive embodied motor intelligence
+
+The experimental `PredictiveMotorController` infers hidden body contexts from measured
+motion and prediction error, recalls bounded context priors, and detects persistent stalls.
+The hidden-context benchmark varies surface gains, boundaries, obstacles and actuation noise.
+Predictive clearance is opt-in; the phase-1 controller remains the default.
+
+```bash
+python -m neurosafe.embodied.shift
+```
+
+See the [phase-2 research report](reports/phase2_predictive_motor_intelligence_2026-12-08.md)
+for the supplied local evaluation, including slower completion times, improved prediction
+fidelity, reduced overspeed exposure, and stall detection. CI reproduces the benchmark and
+uploads the JSON artifacts. The experimental controller is not yet integrated into live ROS.
+
+The [completed phase-1 and EEG follow-up](reports/motor_learning_evidence_2026-12-07.md)
+records the final skill-memory test and the actual PhysioNet cohort results. The latter
+included 24 eligible participants out of 30 screened, and hierarchical movement coverage
+remained below 1%; it is not evidence of a usable generalized EEG control interface.
