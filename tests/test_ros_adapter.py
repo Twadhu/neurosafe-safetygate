@@ -272,3 +272,19 @@ def test_lidar_inflation_covers_the_gazebo_wheel_footprint():
     assert lidar_point_inflation_for_footprint(0.2, 0.2, 0.2) == 0.0
     with pytest.raises(ValueError, match="positive"):
         lidar_point_inflation_for_footprint(0.0, 0.55, 0.16)
+
+
+def test_lidar_projection_keeps_dense_beam_coverage():
+    frame = parse_lidar_frame(
+        [1.0] * 181,
+        angle_min=-pi / 2,
+        angle_increment=pi / 180,
+        range_min=0.08,
+        range_max=8.0,
+    )
+    obstacles = project_lidar_obstacles(
+        frame,
+        Pose(0.0, 0.0, 0.0),
+        maximum_distance_m=2.0,
+    )
+    assert len(obstacles) > 31
