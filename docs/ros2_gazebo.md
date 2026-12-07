@@ -106,11 +106,16 @@ use the three-class lab export for the full EEG-to-robot demonstration.
 
 ## Sensor validation and live diagnostics
 
-The ROS 2 motor node validates odometry quaternions before converting them to planar pose.
-LiDAR ingestion checks the scan metadata and requires at least half of the beams to be valid.
-Positive-infinity readings are treated as no-return beams at the sensor's maximum range;
-NaN, negative-infinity and out-of-range readings are discarded. An empty or severely corrupted
-scan causes a fail-closed stop.
+The ROS 2 motor node validates incoming EEG messages before they reach the controller:
+the probability vector must be finite and sum to one, the selected command must match the
+highest-probability class, and future-dated messages are rejected. Old messages remain subject
+to the SafetyGate command timeout.
+
+Odometry quaternions are validated before conversion to planar pose. LiDAR ingestion checks the
+scan metadata and requires at least half of the beams to be valid. Positive-infinity readings
+are treated as no-return beams at the sensor's maximum range; NaN, negative-infinity and
+out-of-range readings are discarded. An empty or severely corrupted scan causes a fail-closed
+stop.
 
 Every valid near-field beam is projected into the world frame using the current robot pose and
 the front-lidar offset. The projection no longer samples only a sparse subset of the scan.
