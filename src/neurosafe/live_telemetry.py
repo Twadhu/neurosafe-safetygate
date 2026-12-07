@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import collections
 import json
 import math
+import threading
 import time
-from collections import deque
-from threading import RLock
-from typing import Any
+import typing
 
 
 TOPICS = {
@@ -19,7 +19,7 @@ TOPICS = {
 }
 
 
-def _finite(value: Any) -> float | None:
+def _finite(value: typing.Any) -> float | None:
     try:
         result = float(value)
     except (TypeError, ValueError, OverflowError):
@@ -43,8 +43,8 @@ def quaternion_to_yaw(qx: float, qy: float, qz: float, qw: float) -> float:
 
 
 def lidar_world_points(
-    scan: dict[str, Any] | None,
-    pose: dict[str, Any] | None,
+    scan: dict[str, typing.Any] | None,
+    pose: dict[str, typing.Any] | None,
     *,
     sensor_offset_m: float = 0.28,
     sensor_height_m: float = 0.08,
@@ -116,18 +116,18 @@ class LiveTelemetryBuffer:
     def __init__(self, history_limit: int = 600, path_limit: int = 1800) -> None:
         if history_limit < 1 or path_limit < 1:
             raise ValueError("History limits must be positive")
-        self._lock = RLock()
+        self._lock = threading.RLock()
         self._started = time.monotonic()
         self._last_seen: dict[str, float] = {}
-        self._eeg: dict[str, Any] | None = None
-        self._status: dict[str, Any] | None = None
-        self._scan: dict[str, Any] | None = None
-        self._odometry: dict[str, Any] | None = None
-        self._cmd_vel: dict[str, Any] | None = None
-        self._history: deque[dict[str, Any]] = deque(maxlen=history_limit)
-        self._eeg_history: deque[dict[str, Any]] = deque(maxlen=history_limit)
-        self._path: deque[dict[str, float]] = deque(maxlen=path_limit)
-        self._errors: deque[str] = deque(maxlen=20)
+        self._eeg: dict[str, typing.Any] | None = None
+        self._status: dict[str, typing.Any] | None = None
+        self._scan: dict[str, typing.Any] | None = None
+        self._odometry: dict[str, typing.Any] | None = None
+        self._cmd_vel: dict[str, typing.Any] | None = None
+        self._history: collections.deque[dict[str, typing.Any]] = collections.deque(maxlen=history_limit)
+        self._eeg_history: collections.deque[dict[str, typing.Any]] = collections.deque(maxlen=history_limit)
+        self._path: collections.deque[dict[str, float]] = collections.deque(maxlen=path_limit)
+        self._errors: collections.deque[str] = collections.deque(maxlen=20)
 
     def _touch(self, topic: str) -> float:
         received = time.monotonic()
@@ -138,7 +138,7 @@ class LiveTelemetryBuffer:
         with self._lock:
             self._errors.append(str(message)[:240])
 
-    def _decode_json(self, raw: str, topic: str) -> dict[str, Any] | None:
+    def _decode_json(self, raw: str, topic: str) -> dict[str, typing.Any] | None:
         try:
             payload = json.loads(raw)
         except (TypeError, json.JSONDecodeError) as exc:
@@ -164,7 +164,7 @@ class LiveTelemetryBuffer:
         with self._lock:
             received = self._touch("eeg")
             self._eeg = payload
-            row: dict[str, Any] = {
+            row: dict[str, typing.Any] = {
                 "elapsed_s": round(received - self._started, 3),
                 "command": str(payload.get("command", "UNKNOWN")).upper(),
                 "confidence": max(clean.values(), default=0.0),
@@ -177,10 +177,10 @@ class LiveTelemetryBuffer:
             )
             self._eeg_history.append(row)
 
-    def on_eeg_message(self, message: Any) -> None:
+    def on_eeg_message(self, message: typing.Any) -> None:
         self.update_eeg_json(message.data)
 
-    def on_status_message(self, message: Any) -> None:
+    def on_status_message(self, message: typing.Any) -> None:
         self.update_status_json(message.data)
 
     def update_status_json(self, raw: str) -> None:
@@ -206,7 +206,7 @@ class LiveTelemetryBuffer:
                 "closest_obstacle_m",
                 "lidar_valid_fraction",
             )
-            row: dict[str, Any] = {
+            row: dict[str, typing.Any] = {
                 "elapsed_s": round(received - self._started, 3),
                 "body_zone": payload.get("body_zone", "unknown"),
                 "motor_skill": payload.get("motor_skill", "unknown"),
@@ -216,7 +216,7 @@ class LiveTelemetryBuffer:
             row.update({key: _finite(payload.get(key)) for key in fields})
             self._history.append(row)
 
-    def update_scan(self, message: Any) -> None:
+    def update_scan(self, message: typing.Any) -> None:
         try:
             ranges = [float(value) for value in message.ranges]
             scan = {
@@ -233,7 +233,7 @@ class LiveTelemetryBuffer:
             self._touch("scan")
             self._scan = scan
 
-    def update_odometry(self, message: Any) -> None:
+    def update_odometry(self, message: typing.Any) -> None:
         try:
             position = message.pose.pose.position
             orientation = message.pose.pose.orientation
@@ -270,7 +270,7 @@ class LiveTelemetryBuffer:
                 }
             )
 
-    def update_cmd_vel(self, message: Any) -> None:
+    def update_cmd_vel(self, message: typing.Any) -> None:
         try:
             linear = float(message.linear.x)
             angular = float(message.angular.z)
@@ -291,7 +291,7 @@ class LiveTelemetryBuffer:
             self._path.clear()
             self._started = time.monotonic()
 
-    def snapshot(self) -> dict[str, Any]:
+    def snapshot(self) -> dict[str, typing.Any]:
         with self._lock:
             now = time.monotonic()
             ages = {
@@ -320,7 +320,8 @@ class RosTelemetryBridge:
             import rclpy
             from geometry_msgs.msg import Twist
             from nav_msgs.msg import Odometry
-            from rclpy.executors import SingleThreadedExecutor
+            from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
+            from rclpy.exceptions import RCLError
             from sensor_msgs.msg import LaserScan
             from std_msgs.msg import String
         except ImportError as exc:
@@ -330,13 +331,14 @@ class RosTelemetryBridge:
             ) from exc
 
         self._rclpy = rclpy
+        self._ros_errors = (RuntimeError, OSError, RCLError, ExternalShutdownException)
         if not rclpy.ok():
             rclpy.init(args=None)
         self.node = rclpy.create_node("neurosafe_live_demonstration")
         self.executor = SingleThreadedExecutor()
         self.executor.add_node(self.node)
         self.buffer = LiveTelemetryBuffer()
-        self._spin_lock = RLock()
+        self._spin_lock = threading.RLock()
         self._subscriptions = [
             self.node.create_subscription(
                 String, TOPICS["eeg"], self.buffer.on_eeg_message, 20
@@ -355,12 +357,12 @@ class RosTelemetryBridge:
             ),
         ]
 
-    def snapshot(self) -> dict[str, Any]:
+    def snapshot(self) -> dict[str, typing.Any]:
         with self._spin_lock:
             try:
                 for _ in range(64):
                     self.executor.spin_once(timeout_sec=0.0)
-            except Exception as exc:  # Keep the dashboard alive and expose the ROS error.
+            except self._ros_errors as exc:  # Keep the dashboard alive and expose ROS errors.
                 self.buffer._error(f"ROS 2 subscriber error: {exc}")
             return self.buffer.snapshot()
 
