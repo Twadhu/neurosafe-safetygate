@@ -15,16 +15,16 @@ from pathlib import Path
 
 import numpy as np
 
+from .eeg_adaptation import (
+    assess_eeg_window_quality,
+    normalize_subjects_with_rest_baseline,
+    quality_flags_from_origins,
+)
 from .eeg_commands import (
     MULTISCALE_BANDS_HZ,
     MULTISCALE_WINDOWS,
     TASKS,
     load_multiscale_command_features,
-)
-from .eeg_adaptation import (
-    assess_eeg_window_quality,
-    normalize_subjects_with_rest_baseline,
-    quality_flags_from_origins,
 )
 from .eeg_decision import decide_hierarchical_intent
 from .metrics import expected_calibration_error, multiclass_brier_score
@@ -446,7 +446,7 @@ def run_hierarchical_benchmark(
         "method": "none",
         "rest_trials_per_subject": 0,
         "calibration_trials_excluded": 0,
-        "scored_trials": int(len(y)),
+        "scored_trials": len(y),
     }
     if rest_baseline_trials:
         x, evaluation_mask, baseline_metadata = normalize_subjects_with_rest_baseline(
