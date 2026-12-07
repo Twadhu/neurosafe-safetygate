@@ -16,6 +16,7 @@ def test_rest_baseline_adapter_uses_robust_median_and_mad():
             [10.1, 20.1, 30.2],
             [9.9, 19.9, 29.8],
             [100.0, -100.0, 500.0],
+            [-100.0, 100.0, -500.0],
         ]
     )
     adapter = RestBaselineAdapter().fit(rest)
