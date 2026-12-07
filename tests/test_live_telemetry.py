@@ -83,6 +83,8 @@ def test_live_telemetry_buffer_collects_eeg_status_and_histories():
                 "motion_gate_reason": "reduced speed near clearance boundary",
                 "neural_activity": {
                     "input_command": "LEFT",
+                    "gated_intent": "LEFT",
+                    "eeg_gate_decision": "RESTRICT",
                     "gated_intent_rate": 0.92,
                     "fired_neurons": ["arc_left"],
                     "selected_neuron": "arc_left",
@@ -107,6 +109,8 @@ def test_live_telemetry_buffer_collects_eeg_status_and_histories():
     assert snapshot["history"][-1]["swept_clearance_m"] == pytest.approx(0.36)
     assert snapshot["history"][-1]["motion_gate_decision"] == "RESTRICT"
     assert snapshot["history"][-1]["neural_activity"]["fired_neurons"] == ["arc_left"]
+    assert snapshot["history"][-1]["neural_activity"]["gated_intent"] == "LEFT"
+    assert snapshot["history"][-1]["neural_activity"]["eeg_gate_decision"] == "RESTRICT"
     assert snapshot["history"][-1]["neural_activity"]["gated_intent_rate"] == pytest.approx(0.92)
     assert len(snapshot["eeg_history"]) == 1
     assert snapshot["ages_s"]["eeg"] >= 0
