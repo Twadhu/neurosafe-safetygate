@@ -8,8 +8,8 @@ from neurosafe.models import Command
 from neurosafe.ros_adapter import (
     build_eeg_prediction_payload,
     command_to_velocity,
-    load_replay_rows,
     lidar_point_inflation_for_footprint,
+    load_replay_rows,
     parse_lidar_frame,
     pose_from_quaternion,
     project_lidar_obstacles,
