@@ -157,14 +157,18 @@ class Feedback:
 
 
 class MotorController:
-    def __init__(self, mode: str) -> None:
+    def __init__(
+        self, mode: str, gate_config: SafetyGateConfig | None = None
+    ) -> None:
         if mode not in MODES:
             raise ValueError(f"Unknown mode: {mode}")
         self.mode = mode
         self.models = {"base": BodyModel()}
         self.zone = "base"
         self.network = SpikeSelector()
-        self.gate = SafetyGate(SafetyGateConfig(minimum_obstacle_distance_m=SAFE_MARGIN))
+        self.gate = SafetyGate(
+            gate_config or SafetyGateConfig(minimum_obstacle_distance_m=SAFE_MARGIN)
+        )
         self.route: tuple[Point, ...] = ()
         self._map: tuple = ()
         self._destination: Point | None = None
@@ -234,8 +238,24 @@ class MotorController:
             )
         return decision
 
-    def step(self, observation: Observation | None, goal: Point, now: float) -> Action:
+    def step(
+        self,
+        observation: Observation | None,
+        goal: Point,
+        now: float,
+        *,
+        intent: Command | None = None,
+        input_speed_scale: float = 1.0,
+    ) -> Action:
         self.feedback = None
+        if not isfinite(input_speed_scale) or not 0.0 <= input_speed_scale <= 1.0:
+            self._prior = None
+            self._applied = Twist()
+            self.network.reset()
+            return Action(
+                "wait", Twist(), Decision.SAFE_STOP, "invalid external intent speed scale"
+            )
+
         standby = Action("wait", Twist(), Decision.EXECUTE, "waiting for a usable action")
         permit = self.guard(observation, now, standby)
         if permit.decision == Decision.SAFE_STOP:
@@ -253,6 +273,13 @@ class MotorController:
             self.feedback = self.model.observe(
                 self._prior, observation, self._applied, adapt=self.mode != "fixed"
             )
+
+        if intent == Command.STOP:
+            self.network.reset()
+            return self._remember(
+                observation, replace(standby, reason="external intent requested REST / HOLD")
+            )
+
         pose = observation.pose
         if hypot(goal[0] - pose.x, goal[1] - pose.y) <= 0.14:
             return self._remember(observation, replace(standby, reason="destination reached"))
@@ -271,14 +298,15 @@ class MotorController:
                 observation, replace(standby, decision=Decision.SAFE_STOP, reason="no clear route")
             )
         target = self.route[0]
-        scores, motions = self._candidates(observation, target)
+        scores, motions = self._candidates(observation, target, intent)
         if self.mode == "adaptive-spiking":
             skill = self.network.select(scores, now)
         else:
             self.periodic_evaluations += 1
             skill = max(scores, key=scores.get)
+        applied_motion = motions[skill].scaled(input_speed_scale)
         proposed = Action(
-            skill, motions[skill], Decision.EXECUTE, f"selected {skill}", target, scores
+            skill, applied_motion, Decision.EXECUTE, f"selected {skill}", target, scores
         )
         return self._remember(observation, self.guard(observation, now, proposed))
 
@@ -288,7 +316,10 @@ class MotorController:
         return output
 
     def _candidates(
-        self, observation: Observation, target: Point
+        self,
+        observation: Observation,
+        target: Point,
+        intent: Command | None = None,
     ) -> tuple[dict[str, float], dict[str, Twist]]:
         pose = observation.pose
         distance = hypot(target[0] - pose.x, target[1] - pose.y)
@@ -312,4 +343,15 @@ class MotorController:
             if clearance >= SAFE_MARGIN:
                 scores[skill] = limit(drive - (0.13 if clearance < BUFFER_MARGIN else 0), 0.11, 1)
                 motions[skill] = motion
+
+        # EEG intent raises the priority of an available safe motion candidate.
+        preferred = {
+            Command.LEFT: ("arc_left", "pivot_left"),
+            Command.RIGHT: ("arc_right", "pivot_right"),
+            Command.FORWARD: ("advance",),
+        }.get(intent, ())
+        for skill in preferred:
+            if skill in scores:
+                scores[skill] = max(scores[skill], 0.96)
+                break
         return scores, motions
