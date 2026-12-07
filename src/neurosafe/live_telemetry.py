@@ -199,6 +199,10 @@ class LiveTelemetryBuffer:
                 "body_model_updates",
                 "body_forward_gain",
                 "body_turn_gain",
+                "body_predicted_forward_mps",
+                "body_measured_forward_mps",
+                "body_predicted_turn_radps",
+                "body_measured_turn_radps",
                 "plant_forward_scale",
                 "plant_turn_scale",
                 "linear_x_mps",
@@ -322,6 +326,7 @@ class RosTelemetryBridge:
             from nav_msgs.msg import Odometry
             from rclpy.exceptions import RCLError
             from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
+            from rclpy.qos import qos_profile_sensor_data
             from sensor_msgs.msg import LaserScan
             from std_msgs.msg import String
         except ImportError as exc:
@@ -333,7 +338,6 @@ class RosTelemetryBridge:
         self._rclpy = rclpy
         self._ros_errors = (RuntimeError, OSError, RCLError, ExternalShutdownException)
         self.buffer = LiveTelemetryBuffer()
-        self._spin_lock = threading.RLock()
         try:
             if not rclpy.ok():
                 rclpy.init(args=None)
@@ -348,35 +352,49 @@ class RosTelemetryBridge:
                     String, TOPICS["status"], self.buffer.on_status_message, 20
                 ),
                 self.node.create_subscription(
-                    LaserScan, TOPICS["scan"], self.buffer.update_scan, 10
+                    LaserScan,
+                    TOPICS["scan"],
+                    self.buffer.update_scan,
+                    qos_profile_sensor_data,
                 ),
                 self.node.create_subscription(
-                    Odometry, TOPICS["odometry"], self.buffer.update_odometry, 20
+                    Odometry,
+                    TOPICS["odometry"],
+                    self.buffer.update_odometry,
+                    qos_profile_sensor_data,
                 ),
                 self.node.create_subscription(
                     Twist, TOPICS["cmd_vel"], self.buffer.update_cmd_vel, 20
                 ),
             ]
+            self._executor_thread = threading.Thread(
+                target=self._spin_executor,
+                name="neurosafe-ros-telemetry",
+                daemon=True,
+            )
+            self._executor_thread.start()
         except self._ros_errors as exc:
+            if hasattr(self, "executor"):
+                self.executor.shutdown(timeout_sec=1.0)
             if hasattr(self, "node"):
                 self.node.destroy_node()
             if rclpy.ok():
                 rclpy.shutdown()
             raise RuntimeError(f"Could not initialise the ROS 2 live bridge: {exc}") from exc
 
+    def _spin_executor(self) -> None:
+        try:
+            self.executor.spin()
+        except self._ros_errors as exc:  # Keep the dashboard alive and expose ROS errors.
+            self.buffer._error(f"ROS 2 subscriber error: {exc}")
+
     def snapshot(self) -> dict[str, typing.Any]:
-        with self._spin_lock:
-            try:
-                for _ in range(64):
-                    self.executor.spin_once(timeout_sec=0.0)
-            except self._ros_errors as exc:  # Keep the dashboard alive and expose ROS errors.
-                self.buffer._error(f"ROS 2 subscriber error: {exc}")
-            return self.buffer.snapshot()
+        return self.buffer.snapshot()
 
     def close(self) -> None:
-        with self._spin_lock:
-            self.executor.remove_node(self.node)
-            self.executor.shutdown()
-            self.node.destroy_node()
-            if self._rclpy.ok():
-                self._rclpy.shutdown()
+        self.executor.shutdown(timeout_sec=2.0)
+        self._executor_thread.join(timeout=2.0)
+        self.executor.remove_node(self.node)
+        self.node.destroy_node()
+        if self._rclpy.ok():
+            self._rclpy.shutdown()
