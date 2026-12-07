@@ -463,6 +463,13 @@ def run_hierarchical_benchmark(
         raise ValueError("features must be a finite two-dimensional matrix")
     if y.shape != (len(x),) or subject_groups.shape != y.shape or len(origins) != len(y):
         raise ValueError("features, labels, groups and origins must have equal trial counts")
+    quality_flags = np.asarray(
+        [
+            bool(_origin_fields(origin).get("signal_quality_ok", True))
+            for origin in origins
+        ],
+        dtype=bool,
+    )
     if set(np.unique(y)) != set(CLASSES):
         raise ValueError("the hierarchical decoder requires labels 0=REST, 1=LEFT, 2=RIGHT")
     if len(class_names) != 3:
@@ -489,6 +496,9 @@ def run_hierarchical_benchmark(
 
     for masks, held_out, selection_ids, calibration_ids, fit_ids in _subject_roles(subject_groups):
         fit_mask, selection_mask, calibration_mask, test_mask = masks
+        fit_mask = fit_mask & quality_flags
+        selection_mask = selection_mask & quality_flags
+        calibration_mask = calibration_mask & quality_flags
         x_fit, y_fit = x[fit_mask], y[fit_mask]
         x_selection, y_selection = x[selection_mask], y[selection_mask]
         x_calibration, y_calibration = x[calibration_mask], y[calibration_mask]
@@ -885,7 +895,7 @@ def run_milimbeeg_hierarchical_benchmark(
         {**origin, **assess_eeg_window_quality(epoch)}
         for origin, epoch in zip(origins, epochs, strict=True)
     ]
-    features = extract_multiscale_epoch_features(epochs, 125.0)
+    features = extract_multiscale_epoch_features(np.nan_to_num(epochs), 125.0)
     return run_hierarchical_benchmark(
         features,
         labels,
