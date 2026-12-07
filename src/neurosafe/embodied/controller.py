@@ -350,6 +350,7 @@ class MotorController:
             Command.RIGHT: ("arc_right", "pivot_right"),
             Command.FORWARD: ("advance",),
         }.get(intent, ())
+        intent_applied = False
         for skill in preferred:
             if skill not in scores:
                 continue
@@ -366,5 +367,14 @@ class MotorController:
                     continue
                 motions[skill] = biased
             scores[skill] = max(scores[skill], 0.96)
+            intent_applied = True
             break
+
+        if intent in (Command.LEFT, Command.RIGHT, Command.FORWARD) and not intent_applied:
+            # If the requested direction has no safe candidate, wait instead of choosing
+            # an unrelated movement that contradicts the external intent.
+            for skill in tuple(scores):
+                if skill != "wait":
+                    scores.pop(skill)
+                    motions.pop(skill)
         return scores, motions
