@@ -72,6 +72,10 @@ def test_live_telemetry_buffer_collects_eeg_status_and_histories():
                 "spikes": 13,
                 "body_forward_gain": 0.82,
                 "body_turn_gain": 0.91,
+                "body_predicted_forward_mps": 0.18,
+                "body_measured_forward_mps": 0.11,
+                "body_predicted_turn_radps": 0.22,
+                "body_measured_turn_radps": 0.17,
                 "plant_forward_scale": 0.63,
                 "plant_turn_scale": 0.68,
             }
@@ -83,6 +87,10 @@ def test_live_telemetry_buffer_collects_eeg_status_and_histories():
     assert snapshot["status"]["motor_skill"] == "arc_left"
     assert snapshot["history"][-1]["spiking_events"] == pytest.approx(42)
     assert snapshot["history"][-1]["body_forward_gain"] == pytest.approx(0.82)
+    assert snapshot["history"][-1]["body_predicted_forward_mps"] == pytest.approx(0.18)
+    assert snapshot["history"][-1]["body_measured_forward_mps"] == pytest.approx(0.11)
+    assert snapshot["history"][-1]["body_predicted_turn_radps"] == pytest.approx(0.22)
+    assert snapshot["history"][-1]["body_measured_turn_radps"] == pytest.approx(0.17)
     assert len(snapshot["eeg_history"]) == 1
     assert snapshot["ages_s"]["eeg"] >= 0
     assert snapshot["ages_s"]["status"] >= 0
