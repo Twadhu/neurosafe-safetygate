@@ -8,7 +8,8 @@
 - Delivered: the Safety Intelligence Lab with seeded fault injection, overconfident-error
   challenges, directional sensor vetoes, risk-coverage sweeps and downloadable evidence.
 - Delivered: participant-disjoint recorded PhysioNet EEG probabilities replay through ROS 2
-  into the 3D Gazebo robot, with SafetyGate using independent simulated lidar context.
+  into the 3D Gazebo robot, where SafetyGate filters intent, the spiking selector biases safe
+  motor candidates, and the adaptive body model learns from simulated odometry feedback.
 - Next validation: add layouts and sensor-noise regimes beyond the seeded demonstration, and
   measure selector activity against total CPU time and control latency.
 
