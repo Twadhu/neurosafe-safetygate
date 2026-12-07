@@ -322,6 +322,7 @@ def test_low_quality_trials_are_excluded_from_fit_and_forced_to_hold(tmp_path):
         task="REST_LEFT_RIGHT",
     )
     assert result["decision_reason_counts"]["signal_quality_rejected"] == 8
+    assert result["signal_quality"]["rejected_trials"] == 8
     assert sum(result["decision_reason_counts"].values()) == len(labels)
 
 
