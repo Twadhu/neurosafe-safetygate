@@ -9,6 +9,10 @@ from .eeg_pipeline import (
     run_model_benchmark,
     train_subject_model,
 )
+from .eeg_hierarchical import (
+    run_milimbeeg_hierarchical_benchmark,
+    run_physionet_hierarchical_benchmark,
+)
 from .embodied.experiment import benchmark as benchmark_embodied
 from .embodied.world import SCENES
 from .hand_selection import run_bciciv2a_hand_selection
@@ -109,6 +113,29 @@ def main() -> None:
     milimbeeg.add_argument("--data-dir", default=".cache/milimbeeg")
     milimbeeg.add_argument("--output-dir", default="artifacts/milimbeeg_hand_control")
 
+    hierarchical_eeg = subparsers.add_parser(
+        "benchmark-eeg-hierarchical",
+        help="Train and compare single-stage and hierarchical EEG decoders",
+    )
+    hierarchical_eeg.add_argument("--task", choices=("steering", "longitudinal"), default="steering")
+    hierarchical_eeg.add_argument("--subjects", default="1-10")
+    hierarchical_eeg.add_argument("--data-dir", default=".cache/mne")
+    hierarchical_eeg.add_argument("--output-dir", default="artifacts/physionet_hierarchical")
+    hierarchical_eeg.add_argument("--false-motion-limit", type=float, default=0.10)
+    hierarchical_eeg.add_argument("--wrong-direction-limit", type=float, default=0.20)
+
+    hierarchical_milimbeeg = subparsers.add_parser(
+        "benchmark-milimbeeg-hierarchical",
+        help="Train and compare hierarchical hand-intent decoders on MILimbEEG",
+    )
+    hierarchical_milimbeeg.add_argument("--subjects", default="1-10")
+    hierarchical_milimbeeg.add_argument("--data-dir", default=".cache/milimbeeg")
+    hierarchical_milimbeeg.add_argument(
+        "--output-dir", default="artifacts/milimbeeg_hierarchical"
+    )
+    hierarchical_milimbeeg.add_argument("--false-motion-limit", type=float, default=0.10)
+    hierarchical_milimbeeg.add_argument("--wrong-direction-limit", type=float, default=0.20)
+
     args = parser.parse_args()
     if args.command == "simulate":
         gate = SafetyGate(_config(args.config))
@@ -172,6 +199,25 @@ def main() -> None:
             subjects=_parse_subjects(args.subjects),
             data_dir=args.data_dir,
             output_dir=args.output_dir,
+        )
+        print(json.dumps(result, indent=2))
+    elif args.command == "benchmark-eeg-hierarchical":
+        result = run_physionet_hierarchical_benchmark(
+            subjects=_parse_subjects(args.subjects),
+            task=args.task,
+            data_dir=args.data_dir,
+            output_dir=args.output_dir,
+            maximum_false_motion_rate=args.false_motion_limit,
+            maximum_wrong_direction_rate=args.wrong_direction_limit,
+        )
+        print(json.dumps(result, indent=2))
+    elif args.command == "benchmark-milimbeeg-hierarchical":
+        result = run_milimbeeg_hierarchical_benchmark(
+            subjects=_parse_subjects(args.subjects),
+            data_dir=args.data_dir,
+            output_dir=args.output_dir,
+            maximum_false_motion_rate=args.false_motion_limit,
+            maximum_wrong_direction_rate=args.wrong_direction_limit,
         )
         print(json.dumps(result, indent=2))
 
