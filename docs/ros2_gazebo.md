@@ -68,7 +68,11 @@ ros2 launch neurosafe_ros neurosafe_gazebo.launch.py \
   predictions_csv:=/absolute/path/neurosafe_recorded_eeg_replay.csv \
   held_out_subject:=1 \
   config_path:=/absolute/path/neurosafe_recorded_eeg_safety_config.json \
-  loop_replay:=false
+  loop_replay:=false \
+  low_gain_start_x:=1.2 \
+  low_gain_end_x:=3.55 \
+  low_gain_forward_scale:=0.63 \
+  low_gain_turn_scale:=0.68
 ```
 
 The launch starts Gazebo, bridges lidar, odometry and velocity topics, starts the neuromorphic
@@ -86,6 +90,21 @@ rate or the participant's real-time response latency.
   check validates fresh odometry and swept obstacle clearance before publishing velocity.
 - At the end of the CSV, the replay node publishes an explicit STOP and ends by default.
   Set `loop_replay:=true` only when a repeating demonstration is wanted.
+
+## Adaptive body-model disturbance zone
+
+The Gazebo world shows an amber floor patch between x = 1.2 m and x = 3.55 m. While the
+robot is inside this region, the ROS 2 node applies a controlled actuator-gain disturbance:
+forward command gain is 0.63 and turn command gain is 0.68. It labels the observation
+`low_gain`, allowing the adaptive body model to learn a separate set of gains from odometry.
+Outside the patch, the node restores unit actuator gains and the `base` body model.
+
+This is a software-injected actuator-gain experiment, not a physical friction material or a
+measurement of real floor traction. It provides a repeatable way to demonstrate whether the
+body model detects a change in executed motion and compensates for it.
+
+The four launch parameters can be changed to move the region or vary the disturbance strength.
+The live status message reports the active body zone and the forward/turn plant scales.
 
 ## 4. Inspect the ROS 2 topics
 
