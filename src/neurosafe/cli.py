@@ -4,14 +4,14 @@ import argparse
 import json
 from pathlib import Path
 
+from .eeg_hierarchical import (
+    run_milimbeeg_hierarchical_benchmark,
+    run_physionet_hierarchical_benchmark,
+)
 from .eeg_pipeline import (
     run_cross_subject_evaluation,
     run_model_benchmark,
     train_subject_model,
-)
-from .eeg_hierarchical import (
-    run_milimbeeg_hierarchical_benchmark,
-    run_physionet_hierarchical_benchmark,
 )
 from .embodied.experiment import benchmark as benchmark_embodied
 from .embodied.world import SCENES
