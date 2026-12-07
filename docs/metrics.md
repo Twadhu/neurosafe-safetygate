@@ -42,4 +42,4 @@ validation set, never on the final test set.
 | Motion held rate | Fraction of movement trials converted to HOLD | Lower preserves utility |
 | Model-selection score | Mean participant-level balanced accuracy on selection-only participants | Used to choose the candidate family, not reported as test accuracy |
 
-The hierarchical decoder calibrates the motion and direction stages separately. Its default validation constraints (10% false motion on REST and 20% wrong direction among accepted movement) are experimental targets, not safety standards. A result with near-zero coverage must not be described as a successful controller.
+The hierarchical decoder calibrates the motion and direction stages separately using two calibration participants per outer fold. Its default validation constraints (10% false motion on REST and 20% wrong direction among accepted movement) are experimental targets, not safety standards. A result with near-zero coverage must not be described as a successful controller.
