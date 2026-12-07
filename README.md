@@ -1,9 +1,13 @@
-# NeuroSafe SafetyGate
+# NeuroSafe SafetyGate: Event-Driven Motor Brain for Embodied Robots
 
-NeuroSafe is a simulation-first research project for a wheeled assistive robot. It explores
-whether a spiking action selector and a body model that adapts from motion feedback can help a
-robot finish a delivery when traction changes, a corridor is blocked, or sensor updates stop.
-An independent SafetyGate checks each proposed movement before the simulator applies it.
+NeuroSafe is a simulation-first research platform for an embodied assistive mobile robot. Its
+main track combines an event-driven spiking motor-action selector, a body model that adapts from
+executed motion feedback, and an independent SafetyGate that can execute, restrict, or stop a
+proposed movement. The controller is tested against changing traction, blocked routes, stale
+sensor updates, and emergency-stop events.
+
+The term *neuromorphic* describes the software's event-driven spiking control model. The current
+prototype runs on a conventional processor; it does not require or claim neuromorphic hardware.
 
 ## Run the embodied simulator
 
@@ -54,6 +58,18 @@ python -m streamlit run app/embodied_simulator.py
 The first run downloads the selected participants' EDF files from PhysioNet into `.cache/mne/`;
 subsequent runs reuse the local cache.
 
+## Replay recorded EEG in the 3D robot scene
+
+The Recorded EEG replay tab can export three-class REST / LEFT / RIGHT probabilities from
+prerecorded PhysioNet EDF data. The same CSV and its matching SafetyGate configuration can be
+replayed through ROS 2 into the repository's 3D Gazebo robot. Gazebo supplies independent
+simulated lidar readings, and SafetyGate checks each prediction before a velocity command is
+sent to the simulated robot.
+
+This is an offline software-in-the-loop demonstration, not live EEG control. The EEG recordings
+do not contain synchronized robot sensor data. See the
+[3D EEG-to-Gazebo replay guide](docs/ros2_gazebo.md) for setup and launch instructions.
+
 ## Reproduce the comparison
 
 ```bash
@@ -80,13 +96,14 @@ physical performance, CPU cost and energy use require separate measurements.
 | Embodied mobile robot | [Simulator](app/embodied_simulator.py) and [design guide](docs/embodied_control.md) |
 | Confidence-aware command filtering | [SafetyGate](src/neurosafe/safety_gate.py), [Safety Intelligence Lab](app/pages/02_Safety_Intelligence_Lab.py), and the [evaluation protocol](docs/safety_intelligence_lab.md) |
 | Recorded EEG replay | [EEG feature and decoding pipeline](src/neurosafe/eeg_commands.py), [SafetyGate replay adapter](src/neurosafe/eeg_replay.py), and the [offline EEG protocol](docs/eeg_command_benchmark.md) |
-| Existing mobile-robot replay bridge | [ROS 2 and Gazebo guide](docs/ros2_gazebo.md) |
-| Supplementary virtual arms | [Upper-limb research branch](https://github.com/Twadhu/neurosafe-safetygate/tree/research/upper-limb-interfaces) |
+| 3D embodied robot | [ROS 2 and Gazebo world](ros2_ws/src/neurosafe_ros/worlds/neurosafe_world.sdf), [replay node](ros2_ws/src/neurosafe_ros/neurosafe_ros/eeg_replay_node.py), and the [3D replay guide](docs/ros2_gazebo.md) |
+| Supplementary upper-limb interfaces | [Upper-limb research branch](https://github.com/Twadhu/neurosafe-safetygate/tree/research/upper-limb-interfaces) |
 
-The upper-limb branch preserves joint control, text and voice command interfaces, and offline
-EEG motor-imagery replay. It provides a place to investigate future arm-specific adapters and
-safety policies. The embodied simulator currently runs from virtual robot sensors. Historical
-EEG replay and ROS 2 experiments remain independent of its new benchmark.
+The upper-limb branch preserves virtual-arm kinematics, text and voice command interfaces, and
+offline EEG motor-imagery research. It remains a supplementary research direction, separate
+from the main embodied mobile-robot controller. The recorded EEG lab now exports the same
+three-class probabilities used by the ROS 2 replay node. Gazebo supplies its own simulated lidar
+context; it is not synchronized with the PhysioNet recordings.
 
 ## Verify
 
