@@ -253,3 +253,26 @@ The [completed phase-1 and EEG follow-up](reports/motor_learning_evidence_2026-1
 records the final skill-memory test and the actual PhysioNet cohort results. The latter
 included 24 eligible participants out of 30 screened, and hierarchical movement coverage
 remained below 1%; it is not evidence of a usable generalized EEG control interface.
+
+
+## Phase 2b: actuator inertia and braking-aware safety
+
+The phase-2b simulator study adds acceleration, braking and turn-rate limits, a hidden popup
+hazard, braking-path clearance checks and a stopping-distance speed governor. The legacy
+instant-response behaviour remains the default; inertia-aware control is opt-in.
+
+Run the stress study with:
+
+```bash
+python -m neurosafe.embodied.shift
+```
+
+See [the phase-2b report](reports/phase2b_inertia_stress_2026-12-08.md) for the four
+actuator profiles and paired results. The study found that inertia-blind control can collide
+or falsely halt, while an inertia-aware controller avoided collisions in the reported seeds
+at the cost of slower progress and occasional safe blocking. A controller that overestimates
+braking performance also collided. The sight-distance cap is informed by the synthetic
+hazard generator, and stopping inside the safety margin still lacks a recovery manoeuvre.
+
+This remains simulation-only evidence. It does not validate physical robots, EEG decoding,
+sensor latency, payload changes, slopes or wheel-slip dynamics.
