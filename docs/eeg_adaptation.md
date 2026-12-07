@@ -10,15 +10,15 @@ labels from the test user.
 
 ## Few-shot REST baseline calibration
 
-Run the benchmark with \`--rest-baseline-trials 5\` to enable personalization.
+Run the benchmark with `--rest-baseline-trials 5` to enable personalization.
 
 For every participant, the first five REST-labelled trials in recording order are used only to
 estimate a robust per-feature median and median-absolute-deviation scale. Every feature vector
 for that participant is transformed into REST-relative robust units:
 
-\`\`\`text
+```text
 z = (feature - REST_median) / max(1.4826 * REST_MAD, 0.05)
-\`\`\`
+```
 
 The five calibration trials are then removed from all model fitting, model selection, threshold
 calibration and outer test scoring. Movement labels from the new participant are never used to
@@ -26,7 +26,7 @@ adapt the baseline. The same preprocessing rule is applied to fit, model-selecti
 calibration and held-out participants.
 
 This is a calibration-assisted generalization experiment, not zero-shot generalization. Always
-run a paired comparison with \`--rest-baseline-trials 0\` using the same participants and task.
+run a paired comparison with `--rest-baseline-trials 0` using the same participants and task.
 Report both results, the number of scored trials, coverage, false movement on REST and wrong
 direction. Do not compare runs with different participant cohorts as if they were paired.
 
@@ -36,7 +36,7 @@ number of REST trials available for independent evaluation.
 
 ## Bounded online drift adaptation
 
-\`RestBaselineAdapter\` also supports controlled updates after initial calibration:
+`RestBaselineAdapter` also supports controlled updates after initial calibration:
 
 - A caller must explicitly confirm that the user is in REST.
 - An independent signal-quality check must pass.
@@ -53,17 +53,17 @@ path. Baseline adaptation never overrides those safeguards.
 
 Run zero-shot evaluation:
 
-\`\`\`bash
-neurosafe benchmark-eeg-hierarchical --task steering --subjects 1-20 \\
+```bash
+neurosafe benchmark-eeg-hierarchical --task steering --subjects 1-20 \
   --rest-baseline-trials 0 --output-dir artifacts/eeg_zero_shot
-\`\`\`
+```
 
 Run five-trial REST calibration on the same cohort:
 
-\`\`\`bash
-neurosafe benchmark-eeg-hierarchical --task steering --subjects 1-20 \\
+```bash
+neurosafe benchmark-eeg-hierarchical --task steering --subjects 1-20 \
   --rest-baseline-trials 5 --output-dir artifacts/eeg_rest_calibrated
-\`\`\`
+```
 
 The same options are available for MILimbEEG. Keep the PhysioNet and MILimbEEG results separate.
 
