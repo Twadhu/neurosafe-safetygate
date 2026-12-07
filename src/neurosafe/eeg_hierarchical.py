@@ -902,13 +902,19 @@ def run_milimbeeg_hierarchical_benchmark(
     if any(value < 1 or value > 60 for value in subject_ids):
         raise ValueError("MILimbEEG participant IDs must be between 1 and 60")
     epochs, labels, groups, origins = load_milimbeeg_hand_epochs(subject_ids, data_dir)
-    origins = [
-        {**origin, **assess_eeg_window_quality(epoch)}
-        for origin, epoch in zip(origins, epochs, strict=True)
+    quality_records = [
+        assess_eeg_window_quality(epoch)
+        for epoch in epochs
     ]
-    features = extract_multiscale_epoch_features(
-        np.nan_to_num(epochs, nan=0.0, posinf=0.0, neginf=0.0), 125.0
-    )
+    origins = [
+        {**origin, **quality}
+        for origin, quality in zip(origins, quality_records, strict=True)
+    ]
+    safe_epochs = np.nan_to_num(epochs, nan=0.0, posinf=0.0, neginf=0.0)
+    for index, quality in enumerate(quality_records):
+        if not quality["signal_quality_ok"]:
+            safe_epochs[index] = 0.0
+    features = extract_multiscale_epoch_features(safe_epochs, 125.0)
     return run_hierarchical_benchmark(
         features,
         labels,
