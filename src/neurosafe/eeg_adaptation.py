@@ -262,3 +262,62 @@ def normalize_subjects_with_rest_baseline(
         ),
     }
     return normalized, evaluation_mask, metadata
+
+
+
+def assess_eeg_window_quality(
+    window_volts: np.ndarray,
+    *,
+    maximum_peak_to_peak_uv: float = 250.0,
+    minimum_peak_to_peak_uv: float = 0.5,
+    maximum_bad_channel_fraction: float = 0.25,
+) -> dict[str, object]:
+    """Apply a transparent amplitude/flatline screen to one EEG window in SI volts.
+
+    This lightweight screen catches gross clipping and flat channels. It is not a substitute
+    for eye-movement, muscle, line-noise or expert artifact review.
+    """
+
+    values = np.asarray(window_volts, dtype=float)
+    if values.ndim != 2 or values.shape[0] == 0 or values.shape[1] < 10:
+        raise ValueError("window_volts must have shape (channels, at least 10 samples)")
+    if (
+        not np.isfinite(maximum_peak_to_peak_uv)
+        or not np.isfinite(minimum_peak_to_peak_uv)
+        or not 0 <= minimum_peak_to_peak_uv < maximum_peak_to_peak_uv
+    ):
+        raise ValueError("peak-to-peak limits must be finite, non-negative and ordered")
+    if (
+        not np.isfinite(maximum_bad_channel_fraction)
+        or not 0 <= maximum_bad_channel_fraction <= 1
+    ):
+        raise ValueError("maximum_bad_channel_fraction must be in [0, 1]")
+
+    if not np.isfinite(values).all():
+        return {
+            "signal_quality_ok": False,
+            "signal_quality_reason": "non_finite_samples",
+            "bad_channel_count": int(values.shape[0]),
+            "bad_channel_fraction": 1.0,
+            "median_peak_to_peak_uv": None,
+            "maximum_peak_to_peak_uv": None,
+        }
+
+    peak_to_peak_uv = np.ptp(values, axis=-1) * 1e6
+    bad_channels = (peak_to_peak_uv < minimum_peak_to_peak_uv) | (
+        peak_to_peak_uv > maximum_peak_to_peak_uv
+    )
+    bad_fraction = float(np.mean(bad_channels))
+    quality_ok = bad_fraction <= maximum_bad_channel_fraction
+    return {
+        "signal_quality_ok": bool(quality_ok),
+        "signal_quality_reason": (
+            "amplitude_and_flatline_screen_passed"
+            if quality_ok
+            else "too_many_flat_or_high_amplitude_channels"
+        ),
+        "bad_channel_count": int(np.sum(bad_channels)),
+        "bad_channel_fraction": bad_fraction,
+        "median_peak_to_peak_uv": float(np.median(peak_to_peak_uv)),
+        "maximum_peak_to_peak_uv": float(np.max(peak_to_peak_uv)),
+    }
