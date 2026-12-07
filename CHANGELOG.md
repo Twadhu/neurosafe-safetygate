@@ -11,6 +11,10 @@
   workflow. Keep PhysioNet and MILimbEEG results separate and do not pool incompatible protocols.
 - Strengthen threshold calibration with two held-out calibration participants per fold instead
   of one, keeping both calibration participants separate from model selection and final testing.
+- Add robust participant-specific REST median/MAD normalization with a selectable calibration
+  budget, excluding calibration trials from every scored split.
+- Add bounded online REST-baseline drift updates gated by external REST confirmation and signal
+  quality, with outlier rejection and a recalibration-required state.
 - Feed the gate-approved quantised LEFT / RIGHT EEG rate into the preferred motor-candidate
   score, and publish the recorded EEG probability-to-event code plus live SpikeSelector
   candidate scores, encoded levels, membrane potentials, fired skill neurons and selected cell.
