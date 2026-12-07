@@ -586,6 +586,8 @@ def run_hierarchical_benchmark(
             bool(_origin_fields(origins[int(source_index)]).get("signal_quality_ok", True))
             for source_index in test_source_indices
         ]
+        # Both policies must abstain on the same independently rejected windows.
+        single_actions[~np.asarray(test_quality, dtype=bool)] = 0
         decisions = [
             decide_hierarchical_intent(
                 float(test_motion_probability[position]),
@@ -706,9 +708,13 @@ def run_hierarchical_benchmark(
     final_single_name = winning_model("single_stage")
     final_motion_name = winning_model("motion")
     final_direction_name = winning_model("direction")
-    final_single = factories[final_single_name]().fit(x, y)
-    final_motion = factories[final_motion_name]().fit(x, (y != 0).astype(int))
-    final_direction = factories[final_direction_name]().fit(x[y != 0], y[y != 0])
+    # The exported research models follow the same quality policy as every fold.
+    final_x, final_y = x[quality_flags], y[quality_flags]
+    final_single = factories[final_single_name]().fit(final_x, final_y)
+    final_motion = factories[final_motion_name]().fit(final_x, (final_y != 0).astype(int))
+    final_direction = factories[final_direction_name]().fit(
+        final_x[final_y != 0], final_y[final_y != 0]
+    )
 
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
@@ -737,6 +743,7 @@ def run_hierarchical_benchmark(
                 "direction": final_direction_name,
             },
             "thresholds": None,
+            "fit_quality_approved_trials": int(len(final_y)),
             "rest_baseline_calibration": {
                 "method": baseline_metadata["method"],
                 "rest_trials_per_subject": rest_baseline_trials,
