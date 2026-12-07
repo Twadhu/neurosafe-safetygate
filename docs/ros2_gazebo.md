@@ -32,9 +32,10 @@ Download these two files from the results section:
 - `neurosafe_recorded_eeg_safety_config.json`: the exact confidence and uncertainty thresholds
   selected in the dashboard for this replay.
 
-The ROS 2 node reads the raw probability columns. It does not trust or reuse the CSV's previous
-`safety_output` field; the Gazebo SafetyGate evaluates each prediction again using the current
-simulated lidar context.
+The ROS 2 replay node reads the raw probability columns. It does not trust or reuse the
+CSV's previous `safety_output` field. The EEG SafetyGate evaluates each prediction, then the
+neuromorphic motor node biases the spiking selector with accepted intent. A second motion-level
+check uses fresh Gazebo lidar and odometry before publishing velocity.
 
 ## 2. Build the ROS 2 workspace
 
