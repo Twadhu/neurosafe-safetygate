@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Publish the recorded EEG probability-to-event rate code and live SpikeSelector candidate
+  scores, encoded levels, membrane potentials, fired skill neurons and selected motor cell.
+- Add live velocity-command vectors, nearest LiDAR obstacle highlighting, swept-path clearance,
+  independent input/motion SafetyGate telemetry and a gate-state timeline.
+- Segment adaptive body-model history into before, during and after the Gazebo low-gain zone;
+  add phase summaries and clearly distinguish software rate coding from biological neural data.
 - Improve the live cockpit's ROS 2 sensor compatibility with sensor-data QoS and a dedicated
   background executor; add predicted-versus-measured body-motion telemetry and charts, active
   low-gain zone highlighting, and per-stream freshness diagnostics.
