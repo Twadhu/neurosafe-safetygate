@@ -258,3 +258,18 @@ def test_invalid_external_speed_scale_fails_closed():
     )
     assert action.decision == Decision.SAFE_STOP
     assert action.motion == Twist()
+
+
+def test_blocked_eeg_direction_holds_instead_of_choosing_an_unrelated_motion(monkeypatch):
+    from neurosafe.embodied import controller as controller_module
+
+    def reject_turning_motion(pose, motion, horizon, obstacles):
+        return 0.0 if motion.turn != 0.0 else 1.0
+
+    monkeypatch.setattr(controller_module, "swept_clearance", reject_turning_motion)
+    observation = Observation(0.0, Pose(0, 0, 0), ())
+    scores, motions = MotorController("fixed")._candidates(
+        observation, DESTINATION, Command.LEFT
+    )
+    assert scores == {"wait": 0.10}
+    assert motions == {"wait": Twist()}
