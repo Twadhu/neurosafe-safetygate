@@ -248,3 +248,99 @@ def test_rest_baseline_ignores_quality_rejected_calibration_trials():
     assert evaluation_mask[5]
     assert np.array_equal(normalized[5], np.zeros(2))
     assert metadata["calibration_trials_excluded"] == 5
+
+
+
+def test_rest_block_adaptation_tracks_scale_with_bounded_updates():
+    rest = np.asarray(
+        [
+            [-2.0, -2.0],
+            [-1.0, -1.0],
+            [0.0, 0.0],
+            [1.0, 1.0],
+            [2.0, 2.0],
+        ]
+    )
+    adapter = RestBaselineAdapter(
+        learning_rate=0.2,
+        maximum_step_scale=0.25,
+    ).fit(rest)
+    initial_center = adapter.center_.copy()
+    initial_scale = adapter.scale_.copy()
+    shifted_and_scaled = rest * 2.0 + np.asarray([0.2, -0.2])
+
+    result = adapter.observe_rest_block(
+        shifted_and_scaled,
+        confirmed_rest=True,
+        quality_ok=True,
+    )
+
+    assert result["updated"]
+    assert result["scale_updated"]
+    assert result["reason"] == "baseline_and_scale_updated"
+    assert np.all(adapter.center_ != initial_center)
+    assert np.all(adapter.scale_ > initial_scale)
+    assert adapter.scale_update_count == 1
+    assert adapter.diagnostics()["maximum_scale_ratio"] == 4.0
+
+
+def test_rest_block_adaptation_rejects_unconfirmed_and_poor_quality_blocks():
+    rest = np.asarray([[-2.0], [-1.0], [0.0], [1.0], [2.0]])
+    adapter = RestBaselineAdapter().fit(rest)
+    initial_center = adapter.center_.copy()
+    initial_scale = adapter.scale_.copy()
+
+    unconfirmed = adapter.observe_rest_block(
+        rest + 0.5,
+        confirmed_rest=False,
+        quality_ok=True,
+    )
+    rejected_quality = adapter.observe_rest_block(
+        rest + 0.5,
+        confirmed_rest=True,
+        quality_ok=False,
+    )
+
+    assert not unconfirmed["updated"]
+    assert unconfirmed["reason"] == "rest_not_confirmed"
+    assert not rejected_quality["updated"]
+    assert rejected_quality["reason"] == "signal_quality_rejected"
+    assert np.array_equal(adapter.center_, initial_center)
+    assert np.array_equal(adapter.scale_, initial_scale)
+    assert adapter.scale_update_count == 0
+
+
+def test_rest_block_adaptation_rejects_extreme_scale_change():
+    rest = np.asarray([[-2.0], [-1.0], [0.0], [1.0], [2.0]])
+    adapter = RestBaselineAdapter().fit(rest)
+    initial_center = adapter.center_.copy()
+    initial_scale = adapter.scale_.copy()
+
+    result = adapter.observe_rest_block(
+        rest * 10.0,
+        confirmed_rest=True,
+        quality_ok=True,
+    )
+
+    assert not result["updated"]
+    assert result["reason"] == "extreme_scale_drift"
+    assert not result["scale_updated"]
+    assert np.array_equal(adapter.center_, initial_center)
+    assert np.array_equal(adapter.scale_, initial_scale)
+    assert adapter.rejected_update_count == 1
+
+
+def test_rest_block_adaptation_validates_trial_count_and_feature_shape():
+    adapter = RestBaselineAdapter().fit(np.ones((5, 2)))
+    with pytest.raises(ValueError, match="fitted feature dimension"):
+        adapter.observe_rest_block(
+            np.ones((5, 3)),
+            confirmed_rest=True,
+            quality_ok=True,
+        )
+    with pytest.raises(ValueError, match="at least 5"):
+        adapter.observe_rest_block(
+            np.ones((4, 2)),
+            confirmed_rest=True,
+            quality_ok=True,
+        )
