@@ -21,7 +21,10 @@ from .eeg_commands import (
     TASKS,
     load_multiscale_command_features,
 )
-from .eeg_adaptation import normalize_subjects_with_rest_baseline
+from .eeg_adaptation import (
+    assess_eeg_window_quality,
+    normalize_subjects_with_rest_baseline,
+)
 from .eeg_decision import decide_hierarchical_intent
 from .metrics import expected_calibration_error, multiclass_brier_score
 
@@ -567,12 +570,18 @@ def run_hierarchical_benchmark(
             test_direction[:, 0] >= test_direction[:, 1], 1, 2
         )
         direction_confidence = test_direction.max(axis=1)
+        test_source_indices = np.flatnonzero(test_mask)
+        test_quality = [
+            bool(_origin_fields(origins[int(source_index)]).get("signal_quality_ok", True))
+            for source_index in test_source_indices
+        ]
         decisions = [
             decide_hierarchical_intent(
                 float(test_motion_probability[position]),
                 test_direction[position],
                 motion_threshold=motion_threshold,
                 direction_threshold=direction_threshold,
+                signal_quality_ok=test_quality[position],
             )
             for position in range(len(y_test))
         ]
@@ -649,8 +658,7 @@ def run_hierarchical_benchmark(
             selected_counts[key][name] += 1
             selected_scores[(key, name)].append(score)
 
-        test_origins = np.flatnonzero(test_mask)
-        for position, source_index in enumerate(test_origins):
+        for position, source_index in enumerate(test_source_indices):
             prediction_rows.append(
                 {
                     **_origin_fields(origins[source_index]),
@@ -785,6 +793,13 @@ def run_hierarchical_benchmark(
         "personalization": baseline_metadata,
         "bands_hz": MULTISCALE_BANDS_HZ,
         "temporal_windows": MULTISCALE_WINDOWS,
+        "signal_quality_screen": {
+            "method": "per-window peak-to-peak and flatline channel fraction",
+            "maximum_peak_to_peak_uv": 250.0,
+            "minimum_peak_to_peak_uv": 0.5,
+            "maximum_bad_channel_fraction": 0.25,
+            "scope": "gross amplitude/flatline screening only; not full artifact rejection",
+        },
         "calibration_constraints": {
             "maximum_false_motion_rate": maximum_false_motion_rate,
             "maximum_wrong_direction_rate": maximum_wrong_direction_rate,
@@ -866,6 +881,10 @@ def run_milimbeeg_hierarchical_benchmark(
     if any(value < 1 or value > 60 for value in subject_ids):
         raise ValueError("MILimbEEG participant IDs must be between 1 and 60")
     epochs, labels, groups, origins = load_milimbeeg_hand_epochs(subject_ids, data_dir)
+    origins = [
+        {**origin, **assess_eeg_window_quality(epoch)}
+        for origin, epoch in zip(origins, epochs, strict=True)
+    ]
     features = extract_multiscale_epoch_features(epochs, 125.0)
     return run_hierarchical_benchmark(
         features,
