@@ -13,10 +13,8 @@ from .eeg_pipeline import (
     run_model_benchmark,
     train_subject_model,
 )
-from .embodied.experiment import (
-    benchmark as benchmark_embodied,
-    plasticity_ablation as run_plasticity_ablation,
-)
+from .embodied.experiment import benchmark as benchmark_embodied
+from .embodied.experiment import plasticity_ablation as run_plasticity_ablation
 from .embodied.world import SCENES
 from .hand_selection import run_bciciv2a_hand_selection
 from .hand_simulator import run_hand_demo
