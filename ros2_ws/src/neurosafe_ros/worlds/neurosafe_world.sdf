@@ -45,7 +45,7 @@
         </visual>
         <sensor name="front_lidar" type="gpu_lidar">
           <pose>0.28 0 0.08 0 0 0</pose>
-          <topic>scan</topic>
+          <topic>/scan</topic>
           <update_rate>15</update_rate>
           <lidar>
             <scan><horizontal><samples>181</samples><resolution>1</resolution><min_angle>-1.5708</min_angle><max_angle>1.5708</max_angle></horizontal></scan>
@@ -85,8 +85,8 @@
         <right_joint>right_wheel_joint</right_joint>
         <wheel_separation>0.5</wheel_separation>
         <wheel_radius>0.12</wheel_radius>
-        <topic>cmd_vel</topic>
-        <odom_topic>odom</odom_topic>
+        <topic>/cmd_vel</topic>
+        <odom_topic>/odom</odom_topic>
         <frame_id>odom</frame_id>
         <child_frame_id>base_link</child_frame_id>
       </plugin>
