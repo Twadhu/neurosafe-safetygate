@@ -187,12 +187,20 @@ class NeuromorphicMotorNode(Node):
             or self.odom_received_at is None
             or self.scan_received_at is None
         ):
+            self.intent = Command.STOP
+            self.intent_speed_scale = 0.0
+            self.latest_gate_result = None
+            self.latest_gate_error = "waiting_for_robot_sensors"
             action = self.motor.step(None, self.goal, now, intent=Command.STOP)
             self.publish_action(action, "waiting_for_robot_sensors")
             return
 
         observation_time = min(self.odom_received_at, self.scan_received_at)
         if now - observation_time > 0.31:
+            self.intent = Command.STOP
+            self.intent_speed_scale = 0.0
+            self.latest_gate_result = None
+            self.latest_gate_error = "stale_robot_sensors"
             action = self.motor.step(None, self.goal, now, intent=Command.STOP)
             self.publish_action(action, "stale_robot_sensors")
             return
@@ -208,14 +216,21 @@ class NeuromorphicMotorNode(Node):
         timeout = self.input_gate.config.command_timeout_ms / 1000.0
         if self.emergency_stop:
             intent, speed_scale = Command.STOP, 0.0
+            self.latest_gate_result = None
+            self.latest_gate_error = "emergency_stop_active"
         elif self.intent_received_at is None:
             intent, speed_scale = Command.STOP, 0.0
+            self.latest_gate_result = None
+            self.latest_gate_error = "waiting_for_prediction"
         elif now - self.intent_received_at > timeout:
             intent, speed_scale = Command.STOP, 0.0
+            self.latest_gate_result = None
             self.latest_gate_error = "prediction_watchdog_timeout"
         else:
             intent, speed_scale = self.intent, self.intent_speed_scale
 
+        self.intent = intent
+        self.intent_speed_scale = speed_scale
         action = self.motor.step(
             observation,
             self.goal,
