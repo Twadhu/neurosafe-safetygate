@@ -6,7 +6,8 @@
   and an independent emergency stop.
 - Delivered: matched fixed, periodic-adaptive, and spiking-adaptive comparisons plus step logs.
 - Delivered: the Safety Intelligence Lab with seeded fault injection, overconfident-error challenges, independent directional sensor vetoes, risk-coverage sweeps, and downloadable evidence.
-- Next validation: add layouts and sensor noise regimes beyond the seeded demonstration,
+- Delivered: participant-disjoint recorded PhysioNet EEG probabilities can be replayed through ROS 2 into the 3D Gazebo robot, where SafetyGate uses independent simulated lidar context.
+- Next validation: add layouts and sensor-noise regimes beyond the seeded demonstration,
   and measure how selector activity relates to total CPU time and control latency.
 
 ## First physical wheeled robot
