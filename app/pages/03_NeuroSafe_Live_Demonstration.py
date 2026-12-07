@@ -946,16 +946,24 @@ def live_dashboard() -> None:
         max((eeg.get("probabilities") or {}).values(), default=0.0),
     )
     gate_decision = str(status.get("eeg_gate_decision", "WAITING")).upper()
-    motor_decision = str(status.get("motor_decision", "WAITING")).upper()
+    motor_decision = str(status.get("motion_gate_decision", status.get("motor_decision", "WAITING"))).upper()
+    neural_activity = status.get("neural_activity") or {}
+    swept_clearance = status.get("swept_clearance_m")
+    nearest_return = status.get("closest_obstacle_m")
     speed = _number(
         status.get("linear_x_mps"),
         _number(cmd_vel.get("linear_x_mps"), _number(odometry.get("linear_x_mps"))),
     )
-    metrics = st.columns(4)
+    metrics = st.columns(6)
     metrics[0].metric("Decoded EEG command", command_label)
     metrics[1].metric("EEG confidence", f"{confidence:.1%}")
-    metrics[2].metric("EEG SafetyGate", gate_decision)
-    metrics[3].metric("Robot forward speed", f"{speed:.3f} m/s")
+    metrics[2].metric("EEG input gate", gate_decision)
+    metrics[3].metric("Motion SafetyGate", motor_decision)
+    metrics[4].metric("Robot speed", f"{speed:.3f} m/s")
+    metrics[5].metric(
+        "Swept clearance",
+        f"{_number(swept_clearance):.2f} m" if swept_clearance is not None else "N/A",
+    )
 
     pipeline = st.columns(5)
     pipeline[0].metric("EEG prediction", command_label)
@@ -994,25 +1002,65 @@ def live_dashboard() -> None:
                 f"Participant: {eeg.get('participant', 'not reported')} · "
                 f"Trial: {eeg.get('trial', 'not reported')}"
             )
-            st.subheader("Safety decision")
+            st.subheader("Two-stage SafetyGate decisions")
+            gate_columns = st.columns(2)
+            gate_columns[0].metric("EEG intent gate", gate_decision)
+            gate_columns[1].metric("Motion clearance gate", motor_decision)
             st.markdown(
                 f"**EEG gate:** :{_decision_color(gate_decision)}[{gate_decision}]"
             )
             st.markdown(
-                f"**Motor:** :{_decision_color(motor_decision)}[{motor_decision}]"
+                f"**Motion gate:** :{_decision_color(motor_decision)}[{motor_decision}]"
             )
-            reasons = status.get("eeg_gate_reasons", status.get("reasons", []))
-            if isinstance(reasons, str):
-                reasons = [reasons]
-            if reasons:
-                st.write("Gate reasons")
-                for reason in reasons:
+            if nearest_return is not None:
+                st.caption(f"Nearest LiDAR return: {_number(nearest_return):.2f} m")
+            if swept_clearance is not None:
+                st.caption(f"Predicted swept-path clearance: {_number(swept_clearance):.2f} m")
+            eeg_reasons = status.get("eeg_gate_reasons", status.get("reasons", []))
+            if isinstance(eeg_reasons, str):
+                eeg_reasons = [eeg_reasons]
+            if eeg_reasons:
+                st.write("EEG gate reasons")
+                for reason in eeg_reasons:
                     st.write(f"• {reason}")
             st.write(f"Motor skill: **{status.get('motor_skill', 'not reported')}**")
-            st.write(status.get("motor_reason", "Waiting for motor status."))
+            st.write(status.get("motion_gate_reason", status.get("motor_reason", "Waiting for motion gate.")))
 
     with learning:
-        st.subheader("Event-driven spiking motor selector")
+        st.subheader("1. EEG signal encoding")
+        st.plotly_chart(
+            build_eeg_rate_code_figure(neural_activity),
+            use_container_width=True,
+            theme=None,
+            config={"displaylogo": False},
+        )
+        st.caption(
+            "Twelve deterministic rate-code slots visualise how the recorded classifier "
+            "probabilities are encoded into software input events. These are not raw EEG samples."
+        )
+        st.subheader("2. Active spiking motor-cell population")
+        st.plotly_chart(
+            build_neural_network_figure(neural_activity),
+            use_container_width=True,
+            theme=None,
+            config={"displaylogo": False},
+        )
+        active_cells = neural_activity.get("fired_neurons", [])
+        selected_cell = neural_activity.get("selected_neuron", "wait")
+        spike_age = neural_activity.get("last_spike_age_s")
+        cell_metrics = st.columns(3)
+        cell_metrics[0].metric("Cells fired at last update", len(active_cells))
+        cell_metrics[1].metric("Selected motor cell", selected_cell)
+        cell_metrics[2].metric(
+            "Last spike age",
+            f"{_number(spike_age):.2f} s" if spike_age is not None else "No spike yet",
+        )
+        st.caption(
+            "Motor-cell firing and membrane potentials are read from the actual software "
+            "SpikeSelector state. They are not measurements from biological neurons."
+        )
+        st.divider()
+        st.subheader("3. Event-driven spiking motor selector")
         neural_metrics = st.columns(4)
         neural_metrics[0].metric("Spiking events", int(_number(status.get("spiking_events"))))
         neural_metrics[1].metric("Spikes", int(_number(status.get("spikes"))))
@@ -1027,8 +1075,8 @@ def live_dashboard() -> None:
             config={"displaylogo": False},
         )
         st.caption(
-            "Counters are cumulative software telemetry. The current ROS message does not expose "
-            "individual neuron identities or raw spike timestamps."
+            "Cumulative selector counters are reported by the ROS motor node. Individual skill "
+            "neuron identities, membrane potentials and the latest firing event are shown above."
         )
         st.divider()
         st.subheader("Adaptive body model")
@@ -1055,6 +1103,27 @@ def live_dashboard() -> None:
             "The amber Gazebo zone injects a software actuator-gain change. "
             "The learned body gains are estimated from simulated odometry feedback."
         )
+        phases = learning_phase_rows(history)
+        phase_titles = (
+            ("before", "Before disturbance"),
+            ("during", "Inside disturbance zone"),
+            ("after", "After leaving disturbance zone"),
+        )
+        phase_columns = st.columns(3)
+        for column, (phase_key, phase_title) in zip(phase_columns, phase_titles):
+            phase = phases[phase_key]
+            with column:
+                st.metric(f"{phase_title} · samples", len(phase))
+                forward_gain = _phase_mean(phase, "body_forward_gain")
+                turn_gain = _phase_mean(phase, "body_turn_gain")
+                st.caption(
+                    f"Mean forward gain: {forward_gain:.3f}"
+                    if forward_gain is not None else "Forward gain: not observed yet"
+                )
+                st.caption(
+                    f"Mean turn gain: {turn_gain:.3f}"
+                    if turn_gain is not None else "Turn gain: not observed yet"
+                )
         st.subheader("Predicted motion vs measured odometry")
         forward_prediction = status.get("body_predicted_forward_mps")
         forward_measurement = status.get("body_measured_forward_mps")
@@ -1118,8 +1187,20 @@ def live_dashboard() -> None:
             )
         st.dataframe(pd.DataFrame(topic_rows), use_container_width=True, hide_index=True)
 
+        st.subheader("SafetyGate event timeline")
+        st.plotly_chart(
+            build_safety_history_figure(history),
+            use_container_width=True,
+            theme=None,
+            config={"displaylogo": False},
+        )
+        st.caption(
+            "The input gate evaluates the EEG prediction. The motion gate independently "
+            "checks sensor freshness, obstacle clearance and the proposed swept path."
+        )
+
         st.subheader("LiDAR and motion")
-        sensor_metrics = st.columns(4)
+        sensor_metrics = st.columns(5)
         sensor_metrics[0].metric(
             "Valid LiDAR beams",
             f"{int(_number(status.get('lidar_valid_beams')))}/"
@@ -1140,6 +1221,11 @@ def live_dashboard() -> None:
         sensor_metrics[3].metric(
             "Scan age",
             _age_label(ages.get("scan")),
+        )
+        sensor_metrics[4].metric(
+            "Swept-path clearance",
+            f"{_number(swept_clearance):.2f} m"
+            if swept_clearance is not None else "Not reported",
         )
         motion_col, eeg_health_col = st.columns(2)
         with motion_col:
