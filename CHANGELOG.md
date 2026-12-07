@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- Publish the recorded EEG probability-to-event rate code and live SpikeSelector candidate
-  scores, encoded levels, membrane potentials, fired skill neurons and selected motor cell.
+- Feed the gate-approved quantised LEFT / RIGHT EEG rate into the preferred motor-candidate
+  score, and publish the recorded EEG probability-to-event code plus live SpikeSelector
+  candidate scores, encoded levels, membrane potentials, fired skill neurons and selected cell.
 - Add live velocity-command vectors, nearest LiDAR obstacle highlighting, swept-path clearance,
   independent input/motion SafetyGate telemetry and a gate-state timeline.
 - Segment adaptive body-model history into before, during and after the Gazebo low-gain zone;
