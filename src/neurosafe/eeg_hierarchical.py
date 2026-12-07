@@ -22,6 +22,7 @@ from .eeg_commands import (
     load_multiscale_command_features,
 )
 from .eeg_adaptation import normalize_subjects_with_rest_baseline
+from .eeg_decision import decide_hierarchical_intent
 from .metrics import expected_calibration_error, multiclass_brier_score
 
 CLASSES = (0, 1, 2)
@@ -481,6 +482,7 @@ def run_hierarchical_benchmark(
         "direction": Counter(),
     }
     selected_scores = defaultdict(list)
+    decision_reason_counts = Counter()
 
     for masks, held_out, selection_ids, calibration_ids, fit_ids in _subject_roles(subject_groups):
         fit_mask, selection_mask, calibration_mask, test_mask = masks
@@ -565,11 +567,23 @@ def run_hierarchical_benchmark(
             test_direction[:, 0] >= test_direction[:, 1], 1, 2
         )
         direction_confidence = test_direction.max(axis=1)
-        hierarchical_actions = np.zeros(len(y_test), dtype=int)
-        accepted_motion = test_motion_probability >= motion_threshold
-        accepted_direction = direction_confidence >= direction_threshold
-        accepted = accepted_motion & accepted_direction
-        hierarchical_actions[accepted] = direction_prediction[accepted]
+        decisions = [
+            decide_hierarchical_intent(
+                float(test_motion_probability[position]),
+                test_direction[position],
+                motion_threshold=motion_threshold,
+                direction_threshold=direction_threshold,
+            )
+            for position in range(len(y_test))
+        ]
+        hierarchical_actions = np.asarray(
+            [
+                0 if decision.action == "HOLD" else 1 if decision.action == "LEFT" else 2
+                for decision in decisions
+            ],
+            dtype=int,
+        )
+        decision_reason_counts.update(decision.reason for decision in decisions)
 
         hierarchical_probabilities = np.column_stack(
             (
@@ -645,6 +659,7 @@ def run_hierarchical_benchmark(
                     "single_stage_raw": class_names[int(single_raw[position])],
                     "single_stage_action": class_names[int(single_actions[position])],
                     "hierarchical_action": class_names[int(hierarchical_actions[position])],
+                    "decision_reason": decisions[position].reason,
                     "rest_probability": float(hierarchical_probabilities[position, 0]),
                     "motion_probability": float(test_motion_probability[position]),
                     "left_probability": float(hierarchical_probabilities[position, 1]),
@@ -783,6 +798,7 @@ def run_hierarchical_benchmark(
             "direction": final_direction_name,
         },
         "comparison": comparison,
+        "decision_reason_counts": dict(decision_reason_counts),
         "confusion_matrices": {
             key: value.tolist() for key, value in all_confusions.items()
         },
