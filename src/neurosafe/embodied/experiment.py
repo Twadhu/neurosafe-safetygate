@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 from dataclasses import asdict, dataclass, fields, replace
 from math import hypot, isfinite
 
@@ -50,12 +51,25 @@ class Record:
     events: int
     spikes: int
     neural_updates: int
+    plasticity_updates: int
+    positive_plasticity_updates: int
+    negative_plasticity_updates: int
+    last_motor_reward: float | None
+    skill_weights_json: str
 
 
 class Mission:
     """A live simulation session with explicit state and a reproducible sensor seed."""
 
-    def __init__(self, scene: str, mode: str, seed: int = 42, goal: Point = DESTINATION) -> None:
+    def __init__(
+        self,
+        scene: str,
+        mode: str,
+        seed: int = 42,
+        goal: Point = DESTINATION,
+        *,
+        plasticity_enabled: bool = True,
+    ) -> None:
         if scene not in SCENES:
             raise ValueError(f"Unknown scene: {scene}")
         if not all(isfinite(coordinate) for coordinate in goal):
@@ -64,7 +78,7 @@ class Mission:
         self.seed = seed
         self.scenario = SCENES[scene]
         self.world = World(self.scenario, seed)
-        self.controller = MotorController(mode)
+        self.controller = MotorController(mode, plasticity_enabled=plasticity_enabled)
         self.goal = goal
         self.history: list[Record] = []
         self.latest: Observation | None = None
@@ -106,6 +120,7 @@ class Mission:
         clearance = segment_clearance(pose.point, pose.point, self.obstacles)
         model = self.controller.model
         feedback = self.controller.feedback
+        plasticity = self.controller.network.plasticity
         self.history.append(
             Record(
                 time_s=now,
@@ -129,6 +144,11 @@ class Mission:
                 events=self.controller.network.events,
                 spikes=self.controller.network.spikes,
                 neural_updates=self.controller.network.updates,
+                plasticity_updates=plasticity.update_count,
+                positive_plasticity_updates=plasticity.positive_update_count,
+                negative_plasticity_updates=plasticity.negative_update_count,
+                last_motor_reward=plasticity.last_reward,
+                skill_weights_json=json.dumps(plasticity.weights, sort_keys=True),
             )
         )
         self.finished = (
@@ -161,6 +181,12 @@ class Mission:
             "neural_updates": self.controller.network.updates,
             "encoded_events": self.controller.network.events,
             "spikes": self.controller.network.spikes,
+            "plasticity_enabled": self.controller.network.plasticity_enabled,
+            "plasticity_updates": self.controller.network.plasticity.update_count,
+            "positive_plasticity_updates": self.controller.network.plasticity.positive_update_count,
+            "negative_plasticity_updates": self.controller.network.plasticity.negative_update_count,
+            "last_motor_reward": self.controller.network.plasticity.last_reward,
+            "final_skill_weights": dict(self.controller.network.plasticity.weights),
         }
 
     def csv(self) -> str:
@@ -181,3 +207,57 @@ def benchmark(scenes: tuple[str, ...], seeds: tuple[int, ...]) -> dict:
                     mission.step()
                 results.append(mission.summary())
     return {"source": "synthetic simulation", "runs": results}
+
+
+def plasticity_ablation(scenes: tuple[str, ...], seeds: tuple[int, ...]) -> dict:
+    """Compare identical adaptive-spiking missions with learning on and off."""
+
+    if not scenes or not seeds:
+        raise ValueError("scenes and seeds cannot be empty")
+    runs = []
+    comparisons = []
+    for scene in scenes:
+        for seed in seeds:
+            paired = {}
+            for enabled in (False, True):
+                mission = Mission(
+                    scene,
+                    "adaptive-spiking",
+                    seed,
+                    plasticity_enabled=enabled,
+                )
+                while not mission.finished:
+                    mission.step()
+                summary = mission.summary()
+                paired[enabled] = summary
+                runs.append(summary)
+            without_learning = paired[False]
+            with_learning = paired[True]
+            comparisons.append(
+                {
+                    "scene": scene,
+                    "seed": seed,
+                    "completion_time_delta_s": round(
+                        with_learning["time_s"] - without_learning["time_s"], 4
+                    ),
+                    "goal_error_delta_m": round(
+                        with_learning["goal_error_m"] - without_learning["goal_error_m"], 4
+                    ),
+                    "collision_delta": (
+                        with_learning["collisions"] - without_learning["collisions"]
+                    ),
+                    "both_reached_goal": bool(
+                        with_learning["reached_goal"] and without_learning["reached_goal"]
+                    ),
+                }
+            )
+    return {
+        "source": "synthetic simulation",
+        "experiment": "paired adaptive-spiking plasticity ablation",
+        "interpretation": (
+            "A simulator comparison only. It does not establish EEG decoding accuracy, "
+            "physical-robot performance or clinical benefit."
+        ),
+        "runs": runs,
+        "paired_comparisons": comparisons,
+    }
