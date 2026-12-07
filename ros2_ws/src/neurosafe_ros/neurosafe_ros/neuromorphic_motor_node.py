@@ -122,6 +122,7 @@ class NeuromorphicMotorNode(Node):
         )
         if (
             not all(math.isfinite(value) for value in metadata)
+            or not message.ranges
             or message.range_min < 0
             or message.range_max <= message.range_min
         ):
