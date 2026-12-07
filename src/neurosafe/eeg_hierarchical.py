@@ -21,6 +21,7 @@ from .eeg_commands import (
     TASKS,
     load_multiscale_command_features,
 )
+from .eeg_adaptation import normalize_subjects_with_rest_baseline
 from .metrics import expected_calibration_error, multiclass_brier_score
 
 CLASSES = (0, 1, 2)
@@ -422,13 +423,38 @@ def run_hierarchical_benchmark(
     feature_profile: str = "multiscale_motor_cortex_logvariance_v1",
     maximum_false_motion_rate: float = DEFAULT_FALSE_MOTION_LIMIT,
     maximum_wrong_direction_rate: float = DEFAULT_WRONG_DIRECTION_LIMIT,
+    rest_baseline_trials: int = 0,
 ) -> dict[str, object]:
-    """Train, select, calibrate and test a two-stage decoder on disjoint participants."""
+    """Train, select, calibrate and test a two-stage decoder on disjoint participants.
+
+    When rest_baseline_trials is non-zero, each participant supplies a separate neutral REST
+    calibration block. Those samples are excluded from model fitting and reported evaluation.
+    """
 
     deps = _dependencies()
     x = np.asarray(features, dtype=float)
     y = np.asarray(labels, dtype=int)
     subject_groups = np.asarray(groups, dtype=int)
+    if rest_baseline_trials < 0:
+        raise ValueError("rest_baseline_trials cannot be negative")
+    baseline_metadata: dict[str, object] = {
+        "method": "none",
+        "rest_trials_per_subject": 0,
+        "calibration_trials_excluded": 0,
+        "scored_trials": int(len(y)),
+    }
+    if rest_baseline_trials:
+        x, evaluation_mask, baseline_metadata = normalize_subjects_with_rest_baseline(
+            x,
+            y,
+            subject_groups,
+            origins,
+            rest_trials_per_subject=rest_baseline_trials,
+        )
+        y = y[evaluation_mask]
+        subject_groups = subject_groups[evaluation_mask]
+        origins = [origin for index, origin in enumerate(origins) if evaluation_mask[index]]
+        feature_profile = f"{feature_profile} + REST-baseline-calibrated"
     if x.ndim != 2 or x.shape[0] == 0 or not np.isfinite(x).all():
         raise ValueError("features must be a finite two-dimensional matrix")
     if y.shape != (len(x),) or subject_groups.shape != y.shape or len(origins) != len(y):
@@ -677,6 +703,14 @@ def run_hierarchical_benchmark(
                 "direction": final_direction_name,
             },
             "thresholds": None,
+            "rest_baseline_calibration": {
+                "method": baseline_metadata["method"],
+                "rest_trials_per_subject": rest_baseline_trials,
+                "online_update_policy": (
+                    "Update only from externally confirmed REST periods with independent signal "
+                    "quality approval; freeze and request recalibration after extreme drift."
+                ),
+            },
             "deployment_status": (
                 "Research artifact only. Recalibrate both stages on independent participants "
                 "before any online or physical-robot use."
@@ -722,6 +756,7 @@ def run_hierarchical_benchmark(
         ),
         "feature_profile": feature_profile,
         "feature_count": int(x.shape[1]),
+        "personalization": baseline_metadata,
         "bands_hz": MULTISCALE_BANDS_HZ,
         "temporal_windows": MULTISCALE_WINDOWS,
         "calibration_constraints": {
@@ -760,6 +795,7 @@ def run_physionet_hierarchical_benchmark(
     output_dir: str | Path = "artifacts/physionet_hierarchical",
     maximum_false_motion_rate: float = DEFAULT_FALSE_MOTION_LIMIT,
     maximum_wrong_direction_rate: float = DEFAULT_WRONG_DIRECTION_LIMIT,
+    rest_baseline_trials: int = 0,
 ) -> dict[str, object]:
     if task not in TASKS:
         raise ValueError(f"Unsupported PhysioNet task: {task}")
@@ -783,6 +819,7 @@ def run_physionet_hierarchical_benchmark(
         feature_profile="continuous-run motor-cortex multiscale log-variance v1",
         maximum_false_motion_rate=maximum_false_motion_rate,
         maximum_wrong_direction_rate=maximum_wrong_direction_rate,
+        rest_baseline_trials=rest_baseline_trials,
     )
 
 
@@ -792,6 +829,7 @@ def run_milimbeeg_hierarchical_benchmark(
     output_dir: str | Path = "artifacts/milimbeeg_hierarchical",
     maximum_false_motion_rate: float = DEFAULT_FALSE_MOTION_LIMIT,
     maximum_wrong_direction_rate: float = DEFAULT_WRONG_DIRECTION_LIMIT,
+    rest_baseline_trials: int = 0,
 ) -> dict[str, object]:
     from .milimbeeg_dataset import HAND_CLASS_NAMES, load_milimbeeg_hand_epochs
 
@@ -814,4 +852,5 @@ def run_milimbeeg_hierarchical_benchmark(
         feature_profile="8-13/13-30 Hz three-window log-variance v1",
         maximum_false_motion_rate=maximum_false_motion_rate,
         maximum_wrong_direction_rate=maximum_wrong_direction_rate,
+        rest_baseline_trials=rest_baseline_trials,
     )
