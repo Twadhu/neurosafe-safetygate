@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "neurosafe-safetygate"
 version = "1.2.0"
-description = "Event-driven motor adaptation and independent safety gating for assistive robots."
+description = "Neuromorphic embodied motor control, adaptive body modelling and EEG-to-Gazebo safety for assistive robots."
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{name = "Abdullah Faisal Abdo Othman Abbas"}]
