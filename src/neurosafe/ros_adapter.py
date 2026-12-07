@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass
-from math import atan2, ceil, cos, isfinite, sin, sqrt
+from math import atan2, ceil, cos, hypot, isfinite, sin, sqrt
 from pathlib import Path
 
 from .embodied.world import Pose
@@ -112,6 +112,22 @@ def parse_lidar_frame(
         valid_beams=len(valid_values),
         total_beams=len(values),
     )
+
+
+def lidar_point_inflation_for_footprint(
+    footprint_length_m: float,
+    footprint_width_m: float,
+    controller_radius_m: float,
+) -> float:
+    """Return extra point radius so controller geometry covers a rectangular footprint."""
+
+    values = (footprint_length_m, footprint_width_m, controller_radius_m)
+    if not all(isfinite(value) for value in values):
+        raise ValueError("Robot footprint dimensions must be finite")
+    if footprint_length_m <= 0 or footprint_width_m <= 0 or controller_radius_m < 0:
+        raise ValueError("Robot footprint dimensions must be positive")
+    circumscribed_radius = hypot(footprint_length_m / 2, footprint_width_m / 2)
+    return max(0.0, circumscribed_radius - controller_radius_m)
 
 
 def project_lidar_obstacles(
