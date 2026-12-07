@@ -152,8 +152,8 @@ python -m pytest --cov=neurosafe --cov-fail-under=85
 Run the expanded participant-disjoint EEG study (seven participants minimum, twenty recommended):
 
 ```bash
-python -m neurosafe benchmark-eeg-hierarchical --task steering --subjects 1-20
-python -m neurosafe benchmark-milimbeeg-hierarchical --subjects 1-20
+neurosafe benchmark-eeg-hierarchical --task steering --subjects 1-20
+neurosafe benchmark-milimbeeg-hierarchical --subjects 1-20
 ```
 
 See the [roadmap](docs/roadmap.md) for hardware integration milestones and [MIT license](LICENSE).
