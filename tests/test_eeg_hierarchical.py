@@ -270,6 +270,30 @@ def test_hierarchical_benchmark_trains_tests_and_saves_models(tmp_path):
     assert len(result["confusion_matrices"]["hierarchical"]) == 3
 
 
+def test_hierarchical_benchmark_supports_rest_baseline_adaptation(tmp_path):
+    pytest.importorskip("sklearn")
+    pytest.importorskip("joblib")
+    features, labels, groups, origins = synthetic_trials(
+        subjects=8, trials_per_class=7, seed=41
+    )
+    result = eh.run_hierarchical_benchmark(
+        features,
+        labels,
+        groups,
+        origins,
+        tmp_path,
+        dataset="synthetic adaptation fixture",
+        task="REST_LEFT_RIGHT",
+        rest_baseline_trials=5,
+    )
+    assert result["trials"] == len(labels) - 8 * 5
+    assert result["personalization"]["rest_trials_per_subject"] == 5
+    assert result["personalization"]["calibration_trials_excluded"] == 40
+    assert result["personalization"]["scored_trials"] == len(labels) - 40
+    assert "REST-baseline-calibrated" in result["feature_profile"]
+    assert len(result["subjects"]) == 8
+
+
 def test_hierarchical_benchmark_rejects_invalid_trial_labels(tmp_path):
     features, labels, groups, origins = synthetic_trials(subjects=8)
     labels[0] = 9
@@ -295,10 +319,15 @@ def test_physionet_wrapper_uses_the_requested_task(monkeypatch, tmp_path):
 
     monkeypatch.setattr(eh, "run_hierarchical_benchmark", fake_runner)
     result = eh.run_physionet_hierarchical_benchmark(
-        range(1, 9), task="longitudinal", data_dir=tmp_path, output_dir=tmp_path / "out"
+        range(1, 9),
+        task="longitudinal",
+        data_dir=tmp_path,
+        output_dir=tmp_path / "out",
+        rest_baseline_trials=5,
     )
     assert result["task"] == "longitudinal"
     assert captured["class_names"] == ("HOLD", "FORWARD", "REVERSE")
+    assert captured["rest_baseline_trials"] == 5
     with pytest.raises(ValueError, match="Unsupported PhysioNet task"):
         eh.run_physionet_hierarchical_benchmark([1, 2, 3], task="unknown")
 
@@ -329,7 +358,7 @@ def test_milimbeeg_wrapper_extracts_features_and_maps_actions(monkeypatch, tmp_p
 
     monkeypatch.setattr(eh, "run_hierarchical_benchmark", fake_runner)
     result = eh.run_milimbeeg_hierarchical_benchmark(
-        range(1, 9), tmp_path, tmp_path / "out"
+        range(1, 9), tmp_path, tmp_path / "out", rest_baseline_trials=5
     )
     assert result["dataset"] == "MILimbEEG / NEMAR nm000328"
     assert captured["class_names"] == (
@@ -337,3 +366,4 @@ def test_milimbeeg_wrapper_extracts_features_and_maps_actions(monkeypatch, tmp_p
         "CLOSE_LEFT_HAND",
         "CLOSE_RIGHT_HAND",
     )
+    assert captured["rest_baseline_trials"] == 5
