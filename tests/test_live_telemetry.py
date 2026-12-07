@@ -78,6 +78,18 @@ def test_live_telemetry_buffer_collects_eeg_status_and_histories():
                 "body_measured_turn_radps": 0.17,
                 "plant_forward_scale": 0.63,
                 "plant_turn_scale": 0.68,
+                "swept_clearance_m": 0.36,
+                "motion_gate_decision": "RESTRICT",
+                "motion_gate_reason": "reduced speed near clearance boundary",
+                "neural_activity": {
+                    "input_command": "LEFT",
+                    "fired_neurons": ["arc_left"],
+                    "selected_neuron": "arc_left",
+                    "membrane_potentials": {"arc_left": 0.71, "arc_right": 0.04},
+                    "input_rate_code": {
+                        "LEFT": {"probability": 0.90, "event_count": 11, "bins": [True] * 11 + [False]}
+                    },
+                },
             }
         )
     )
@@ -91,6 +103,9 @@ def test_live_telemetry_buffer_collects_eeg_status_and_histories():
     assert snapshot["history"][-1]["body_measured_forward_mps"] == pytest.approx(0.11)
     assert snapshot["history"][-1]["body_predicted_turn_radps"] == pytest.approx(0.22)
     assert snapshot["history"][-1]["body_measured_turn_radps"] == pytest.approx(0.17)
+    assert snapshot["history"][-1]["swept_clearance_m"] == pytest.approx(0.36)
+    assert snapshot["history"][-1]["motion_gate_decision"] == "RESTRICT"
+    assert snapshot["history"][-1]["neural_activity"]["fired_neurons"] == ["arc_left"]
     assert len(snapshot["eeg_history"]) == 1
     assert snapshot["ages_s"]["eeg"] >= 0
     assert snapshot["ages_s"]["status"] >= 0
