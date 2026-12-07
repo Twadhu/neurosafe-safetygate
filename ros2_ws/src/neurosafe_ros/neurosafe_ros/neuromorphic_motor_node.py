@@ -26,8 +26,7 @@ from neurosafe.ros_adapter import (
 from neurosafe.safety_gate import SafetyGate, SafetyGateConfig
 
 
-# SDF footprint includes the 0.55 m wheel-to-wheel envelope, not only the base_link box.
-GAZEBO_FOOTPRINT_LENGTH_M = 0.55
+GAZEBO_FOOTPRINT_LENGTH_M = 0.55  # Includes the base and the outer wheel envelope.
 GAZEBO_FOOTPRINT_WIDTH_M = 0.55
 GAZEBO_LIDAR_POINT_INFLATION_M = lidar_point_inflation_for_footprint(
     GAZEBO_FOOTPRINT_LENGTH_M,
