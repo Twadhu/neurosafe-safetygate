@@ -60,11 +60,11 @@ in fit, model selection, calibration and test roles within a fold.
 
 ## Safety-oriented threshold calibration
 
-The motion detector threshold is selected across the two calibration participants to maximise movement
-recall while keeping false motion on REST at or below the declared limit (default 10%).
+The motion detector threshold is selected to maximise mean movement recall while keeping the
+worst participant's false motion on REST at or below the declared limit (default 10%).
 
 The direction threshold is calibrated separately to maximise accepted direction coverage while
-keeping wrong directions among accepted movement trials at or below the declared limit
+keeping the worst calibration participant's wrong-direction rate among accepted movement trials at or below the declared limit
 (default 20%).
 
 These are research operating targets, not certified safety limits. A low error rate achieved by
