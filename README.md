@@ -174,3 +174,17 @@ shows per-skill weights, eligibility traces, the latest motor reward and weight 
 Safety stops discard pending learning traces, and the independent SafetyGate remains authoritative.
 See the [neuromorphic plasticity protocol](docs/neuromorphic_plasticity.md) for the learning rule,
 parameters, evaluation plan and scientific boundaries.
+
+
+### Compare embodied plasticity with a controlled ablation
+
+Run the same seeded adaptive-spiking mission with reward-modulated learning disabled and enabled:
+
+```bash
+neurosafe embodied-ablation --scene delivery --seed 42 \
+  --output artifacts/embodied_plasticity_ablation.json
+```
+
+The paired report includes completion time, goal error, collisions, safety stops, plasticity
+updates and final motor-skill weights. It is a simulator-only ablation, not a real-EEG or
+physical-robot performance claim.
