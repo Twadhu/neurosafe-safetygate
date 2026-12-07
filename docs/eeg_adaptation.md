@@ -86,7 +86,8 @@ Compare the paired zero-shot and REST-calibrated runs on:
 5. Participant-to-participant spread, not only the overall mean.
 
 A successful adaptation should improve useful movement coverage without increasing unsafe
-commands. If it merely lowers errors by holding more often, it has not solved the problem.
+commands. The hierarchical threshold selector also enforces the false-motion and wrong-direction
+limits per calibration participant, so one person's risk cannot be hidden by another person's score. If it merely lowers errors by holding more often, it has not solved the problem.
 
 ## Scientific and deployment limits
 
