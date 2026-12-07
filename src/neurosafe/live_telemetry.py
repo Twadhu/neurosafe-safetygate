@@ -332,30 +332,37 @@ class RosTelemetryBridge:
 
         self._rclpy = rclpy
         self._ros_errors = (RuntimeError, OSError, RCLError, ExternalShutdownException)
-        if not rclpy.ok():
-            rclpy.init(args=None)
-        self.node = rclpy.create_node("neurosafe_live_demonstration")
-        self.executor = SingleThreadedExecutor()
-        self.executor.add_node(self.node)
         self.buffer = LiveTelemetryBuffer()
         self._spin_lock = threading.RLock()
-        self._subscriptions = [
-            self.node.create_subscription(
-                String, TOPICS["eeg"], self.buffer.on_eeg_message, 20
-            ),
-            self.node.create_subscription(
-                String, TOPICS["status"], self.buffer.on_status_message, 20
-            ),
-            self.node.create_subscription(
-                LaserScan, TOPICS["scan"], self.buffer.update_scan, 10
-            ),
-            self.node.create_subscription(
-                Odometry, TOPICS["odometry"], self.buffer.update_odometry, 20
-            ),
-            self.node.create_subscription(
-                Twist, TOPICS["cmd_vel"], self.buffer.update_cmd_vel, 20
-            ),
-        ]
+        try:
+            if not rclpy.ok():
+                rclpy.init(args=None)
+            self.node = rclpy.create_node("neurosafe_live_demonstration")
+            self.executor = SingleThreadedExecutor()
+            self.executor.add_node(self.node)
+            self._subscriptions = [
+                self.node.create_subscription(
+                    String, TOPICS["eeg"], self.buffer.on_eeg_message, 20
+                ),
+                self.node.create_subscription(
+                    String, TOPICS["status"], self.buffer.on_status_message, 20
+                ),
+                self.node.create_subscription(
+                    LaserScan, TOPICS["scan"], self.buffer.update_scan, 10
+                ),
+                self.node.create_subscription(
+                    Odometry, TOPICS["odometry"], self.buffer.update_odometry, 20
+                ),
+                self.node.create_subscription(
+                    Twist, TOPICS["cmd_vel"], self.buffer.update_cmd_vel, 20
+                ),
+            ]
+        except self._ros_errors as exc:
+            if hasattr(self, "node"):
+                self.node.destroy_node()
+            if rclpy.ok():
+                rclpy.shutdown()
+            raise RuntimeError(f"Could not initialise the ROS 2 live bridge: {exc}") from exc
 
     def snapshot(self) -> dict[str, typing.Any]:
         with self._spin_lock:
