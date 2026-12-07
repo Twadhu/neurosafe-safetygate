@@ -2,7 +2,6 @@ import pytest
 
 from neurosafe.embodied.plasticity import RewardModulatedPlasticity
 
-
 SKILLS = ("advance", "arc_left", "arc_right", "pivot_left", "pivot_right", "wait")
 
 
