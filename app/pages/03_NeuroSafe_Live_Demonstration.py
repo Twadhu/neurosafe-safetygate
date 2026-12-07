@@ -9,7 +9,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from neurosafe.live_telemetry import RosTelemetryBridge, TOPICS, lidar_world_points
+from neurosafe.live_telemetry import TOPICS, RosTelemetryBridge, lidar_world_points
 
 
 st.set_page_config(
@@ -39,7 +39,7 @@ st.markdown(
 def create_ros_bridge() -> RosTelemetryBridge | dict[str, str]:
     try:
         return RosTelemetryBridge()
-    except Exception as exc:
+    except (ImportError, OSError, RuntimeError) as exc:
         return {"error": str(exc)}
 
 
