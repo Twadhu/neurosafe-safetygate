@@ -186,8 +186,8 @@ class SpikeSelector:
                 self.potential[skill] *= 0.45
         elif self.selected not in weighted_scores or weighted_scores[self.selected] + 0.22 < max(weighted_scores.values()):
             self.selected = "wait"
-        if self.plasticity_enabled:
-            self.plasticity.record(self.last_fired, now)
+        if self.plasticity_enabled and self.selected in fired:
+            self.plasticity.record((self.selected,), now)
         return self.selected
 
     def reset(self) -> None:
@@ -401,6 +401,12 @@ class MotorController:
                 self.models[self.zone] = BodyModel()
             self._prior = None
             self._last_action = None
+            self.network.discard_eligibility()
+        if intent == Command.STOP:
+            self.network.reset()
+            return self._remember(
+                observation, replace(standby, reason="external intent requested REST / HOLD")
+            )
         if self._prior is not None and observation.timestamp > self._prior.timestamp:
             previous_observation = self._prior
             previous_action = self._last_action
@@ -415,12 +421,6 @@ class MotorController:
                     self.network.discard_eligibility()
                 else:
                     self.network.reinforce(reward, now)
-
-        if intent == Command.STOP:
-            self.network.reset()
-            return self._remember(
-                observation, replace(standby, reason="external intent requested REST / HOLD")
-            )
 
         pose = observation.pose
         if hypot(goal[0] - pose.x, goal[1] - pose.y) <= 0.14:
@@ -527,11 +527,12 @@ class MotorController:
             intent_applied = True
             break
 
-        if intent in (Command.LEFT, Command.RIGHT, Command.FORWARD) and not intent_applied:
-            # If the requested direction has no safe candidate, wait instead of choosing
-            # an unrelated movement that contradicts the external intent.
-            for skill in tuple(scores):
-                if skill != "wait":
-                    scores.pop(skill)
-                    motions.pop(skill)
+        if preferred:
+            # A learned weight must never turn an authorised intent into its opposite.
+            # Keep only the validated preferred candidate and the abstention channel.
+            allowed = {"wait", skill} if intent_applied else {"wait"}
+            for candidate in tuple(scores):
+                if candidate not in allowed:
+                    scores.pop(candidate)
+                    motions.pop(candidate)
         return scores, motions
