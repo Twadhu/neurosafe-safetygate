@@ -153,7 +153,7 @@ class RestBaselineAdapter:
         }
 
     def diagnostics(self) -> dict[str, object]:
-        center, scale = self._require_fitted()
+        center, _scale = self._require_fitted()
         return {
             "feature_count": len(center),
             "update_count": self.update_count,
@@ -276,8 +276,8 @@ def normalize_subjects_with_rest_baseline(
         participant_records.append(
             {
                 "participant": subject,
-                "calibration_rest_trials": int(len(calibration_indices)),
-                "excluded_from_scoring": int(len(calibration_indices)),
+                "calibration_rest_trials": len(calibration_indices),
+                "excluded_from_scoring": len(calibration_indices),
                 **adapter.diagnostics(),
             }
         )
