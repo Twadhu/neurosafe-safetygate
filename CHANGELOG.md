@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add bounded reward-modulated eligibility-trace plasticity to the adaptive-spiking motor selector; reinforce motor skills from fresh waypoint progress and heading feedback, discard pending traces on safety stops, and expose per-skill weights in the ROS telemetry and live dashboard.
+
 - Add multiscale motor-cortex EEG features using 8-13 Hz and 13-30 Hz activity across three
   cue-aligned temporal windows, with left/right sensorimotor channel contrasts.
 - Add a two-stage REST/movement then LEFT/RIGHT decoder with participant-separated model
