@@ -145,12 +145,15 @@ The /neurosafe/status JSON payload includes a neural_activity object:
 - input_probabilities contains the recorded EEG classifier's REST/STOP, LEFT and RIGHT
   probabilities.
 - input_rate_code converts each class probability into a deterministic 12-slot software
-  rate-code pulse train. This is a visualisation of classifier confidence, not raw EEG samples
-  or recorded biological spikes.
+  rate-code pulse train. For accepted LEFT / RIGHT commands, the selected class's quantised
+  event count is passed as intent confidence into the motor controller and modulates the
+  preferred motor-candidate score before the SpikeSelector update. This is a software rate code,
+  not raw EEG samples or recorded biological spikes.
 - candidate_scores, encoded_candidate_levels and membrane_potentials expose the current
   six motor-skill channels inside the actual SpikeSelector.
 - fired_neurons identifies the skill channels that crossed the software firing threshold at
   the most recent selector update; selected_neuron reports the chosen motor skill.
+- gated_intent_rate reports the rate-code intensity passed to the motor controller.
 - network_totals reports cumulative event, spike and selector-update counters.
 
 The live scene uses Gazebo odometry to place the robot, /cmd_vel to draw the commanded motion
