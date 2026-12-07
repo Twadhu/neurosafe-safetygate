@@ -94,7 +94,7 @@ def test_large_cumulative_baseline_shift_requests_recalibration():
         maximum_step_scale=1.0,
         maximum_baseline_shift=0.1,
     ).fit(rest)
-    shifted = np.ones(2)
+    shifted = np.full(2, 0.05)
     result = adapter.observe_rest(shifted, confirmed_rest=True, quality_ok=True)
     assert result["updated"]
     assert result["recalibration_required"]
@@ -156,7 +156,7 @@ def test_subject_normalization_rejects_missing_rest_calibration():
     labels = np.asarray([0, 0, 0, 0, 1, 2, 1, 2])
     groups = np.ones(8, dtype=int)
     origins = [{"trial_index": index} for index in range(8)]
-    with pytest.raises(ValueError, match="at least 5"):
+    with pytest.raises(ValueError, match="4 REST trials"):
         normalize_subjects_with_rest_baseline(
             features, labels, groups, origins, rest_trials_per_subject=5
         )
