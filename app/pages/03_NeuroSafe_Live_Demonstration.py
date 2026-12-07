@@ -270,6 +270,107 @@ def build_robot_scene(snapshot: dict[str, typing.Any]) -> go.Figure:
                 name="Live LiDAR returns",
             )
         )
+        nearest_point = min(
+            scan_points,
+            key=lambda point: math.hypot(point[0] - x, point[1] - y),
+        )
+        nearest_distance = math.hypot(
+            nearest_point[0] - x, nearest_point[1] - y
+        )
+        obstacle_color = "#ff4f5e" if nearest_distance < 0.8 else "#f2b85d"
+        figure.add_trace(
+            go.Scatter3d(
+                x=[x, nearest_point[0]],
+                y=[y, nearest_point[1]],
+                z=[0.08, nearest_point[2]],
+                mode="lines",
+                line={"color": obstacle_color, "width": 4, "dash": "dash"},
+                name="Nearest obstacle line",
+            )
+        )
+        figure.add_trace(
+            go.Scatter3d(
+                x=[nearest_point[0]],
+                y=[nearest_point[1]],
+                z=[nearest_point[2]],
+                mode="markers+text",
+                marker={"color": obstacle_color, "size": 9, "symbol": "diamond"},
+                text=[f"Nearest return {nearest_distance:.2f} m"],
+                textposition="top center",
+                name="Nearest obstacle",
+            )
+        )
+
+    cmd_vel = snapshot.get("cmd_vel") or {}
+    linear_command = _number(cmd_vel.get("linear_x_mps"))
+    angular_command = _number(cmd_vel.get("angular_z_radps"))
+    motion_gate = str(
+        status.get("motion_gate_decision", status.get("motor_decision", "WAITING"))
+    ).upper()
+    motion_color = {
+        "EXECUTE": "#43c6a4",
+        "RESTRICT": "#f2b85d",
+        "SAFE_STOP": "#ff5968",
+    }.get(motion_gate, "#7c8da2")
+    if abs(linear_command) > 0.01:
+        travel = min(0.95, max(0.22, abs(linear_command) * 2.0))
+        direction = 1.0 if linear_command >= 0 else -1.0
+        end_x = x + direction * travel * math.cos(heading)
+        end_y = y + direction * travel * math.sin(heading)
+        figure.add_trace(
+            go.Scatter3d(
+                x=[x, end_x],
+                y=[y, end_y],
+                z=[0.12, 0.12],
+                mode="lines+markers",
+                line={"color": motion_color, "width": 8},
+                marker={"size": [2, 7], "symbol": ["circle", "diamond"]},
+                name="Live velocity command",
+            )
+        )
+    if abs(angular_command) > 0.03:
+        arc_angles = [
+            heading + angular_command * 0.45 * index / 18
+            for index in range(19)
+        ]
+        figure.add_trace(
+            go.Scatter3d(
+                x=[x + 0.48 * math.cos(angle) for angle in arc_angles],
+                y=[y + 0.48 * math.sin(angle) for angle in arc_angles],
+                z=[0.075] * len(arc_angles),
+                mode="lines+markers",
+                line={"color": motion_color, "width": 6},
+                marker={"size": [0] * 18 + [6], "symbol": "diamond"},
+                name="Live turning command",
+            )
+        )
+    if motion_gate == "SAFE_STOP":
+        ring_angles = [2 * math.pi * index / 48 for index in range(49)]
+        figure.add_trace(
+            go.Scatter3d(
+                x=[x + 0.43 * math.cos(angle) for angle in ring_angles],
+                y=[y + 0.43 * math.sin(angle) for angle in ring_angles],
+                z=[0.07] * len(ring_angles),
+                mode="lines",
+                line={"color": "#ff5968", "width": 5},
+                name="SafetyGate stop envelope",
+            )
+        )
+    clearance = status.get("swept_clearance_m")
+    safety_label = f"Motion gate: {motion_gate}"
+    if clearance is not None:
+        safety_label += f" · swept clearance { _number(clearance):.2f} m"
+    figure.add_trace(
+        go.Scatter3d(
+            x=[x],
+            y=[y],
+            z=[z + 0.84],
+            mode="text",
+            text=[safety_label],
+            textfont={"color": motion_color, "size": 12},
+            name="Live safety state",
+        )
+    )
 
     figure.add_trace(
         go.Scatter3d(
@@ -378,9 +479,31 @@ def build_adaptation_figure(rows: list[dict[str, typing.Any]]) -> go.Figure:
                     line={"color": color, "width": 2},
                 )
             )
+    phases = learning_phase_rows(rows)
+    for key, label, colour in (
+        ("before", "Before disturbance", "#5da9f6"),
+        ("during", "Inside low-gain zone", "#f2b85d"),
+        ("after", "After leaving zone", "#43c6a4"),
+    ):
+        phase = phases[key]
+        if phase:
+            x0 = _number(phase[0].get("elapsed_s"))
+            x1 = _number(phase[-1].get("elapsed_s"))
+            if x1 <= x0:
+                x1 = x0 + 0.05
+            figure.add_vrect(
+                x0=x0,
+                x1=x1,
+                fillcolor=colour,
+                opacity=0.08,
+                line_width=0,
+                annotation_text=label,
+                annotation_position="top left",
+                annotation_font_color=colour,
+            )
     figure.update_layout(
         template="plotly_dark",
-        height=330,
+        height=350,
         margin={"l": 25, "r": 15, "t": 15, "b": 35},
         paper_bgcolor="#0b1420",
         plot_bgcolor="#0b1420",
@@ -464,6 +587,253 @@ def build_neural_figure(rows: list[dict[str, typing.Any]]) -> go.Figure:
     return figure
 
 
+def build_eeg_rate_code_figure(activity: dict[str, typing.Any]) -> go.Figure:
+    """Show classifier probabilities as a deterministic software rate-code pulse train."""
+
+    rate_code = activity.get("input_rate_code", {})
+    figure = go.Figure()
+    labels = ("STOP", "LEFT", "RIGHT")
+    colours = {"STOP": "#43c6a4", "LEFT": "#5da9f6", "RIGHT": "#f2b85d"}
+    for label in labels:
+        encoded = rate_code.get(label, {})
+        bins = encoded.get("bins", [False] * 12)
+        if len(bins) != 12:
+            bins = [False] * 12
+        figure.add_trace(
+            go.Scatter(
+                x=list(range(12)),
+                y=[label] * 12,
+                mode="markers",
+                name=label,
+                marker={
+                    "size": 13,
+                    "color": [
+                        colours[label] if active else "#26384b" for active in bins
+                    ],
+                    "symbol": "circle",
+                    "line": {"color": "#dbe8f5", "width": 0.5},
+                },
+                customdata=[
+                    [bool(active), _number(encoded.get("probability"))]
+                    for active in bins
+                ],
+                hovertemplate=(
+                    "%{y} · slot %{x}<br>event: %{customdata[0]}"
+                    "<br>classifier probability: %{customdata[1]:.1%}<extra></extra>"
+                ),
+            )
+        )
+    figure.update_layout(
+        template="plotly_dark",
+        height=190,
+        margin={"l": 20, "r": 12, "t": 10, "b": 20},
+        paper_bgcolor="#0b1420",
+        plot_bgcolor="#0b1420",
+        xaxis={"title": "Rate-code time slots", "tickmode": "linear", "dtick": 1},
+        yaxis={"title": "", "categoryorder": "array", "categoryarray": list(labels), "autorange": "reversed"},
+        legend={"orientation": "h", "y": 1.15},
+    )
+    return figure
+
+
+def build_neural_network_figure(activity: dict[str, typing.Any]) -> go.Figure:
+    """Visualise EEG input channels and the controller's actual spiking skill neurons."""
+
+    probabilities = activity.get("input_probabilities", {})
+    potentials = activity.get("membrane_potentials", {})
+    scores = activity.get("candidate_scores", {})
+    fired = set(activity.get("fired_neurons", []))
+    selected = str(activity.get("selected_neuron", "wait"))
+    input_positions = {"STOP": (0.0, 1.2), "LEFT": (0.0, 0.0), "RIGHT": (0.0, -1.2)}
+    motor_positions = {
+        "wait": (2.5, 1.8),
+        "advance": (2.5, 1.0),
+        "arc_left": (2.5, 0.2),
+        "arc_right": (2.5, -0.6),
+        "pivot_left": (2.5, -1.4),
+        "pivot_right": (2.5, -2.2),
+    }
+    pathway = (
+        ("STOP", "wait"),
+        ("LEFT", "arc_left"),
+        ("LEFT", "pivot_left"),
+        ("RIGHT", "arc_right"),
+        ("RIGHT", "pivot_right"),
+    )
+    input_colours = {"STOP": "#43c6a4", "LEFT": "#5da9f6", "RIGHT": "#f2b85d"}
+    figure = go.Figure()
+    for source, target in pathway:
+        source_x, source_y = input_positions[source]
+        target_x, target_y = motor_positions[target]
+        probability = _number(probabilities.get(source))
+        figure.add_trace(
+            go.Scatter(
+                x=[source_x, target_x, None],
+                y=[source_y, target_y, None],
+                mode="lines",
+                line={
+                    "color": input_colours[source] if probability >= 0.15 else "#34465a",
+                    "width": 3 if probability >= 0.15 else 1,
+                    "dash": "solid" if probability >= 0.15 else "dot",
+                },
+                hoverinfo="skip",
+                showlegend=False,
+            )
+        )
+    input_labels = ("STOP", "LEFT", "RIGHT")
+    figure.add_trace(
+        go.Scatter(
+            x=[input_positions[label][0] for label in input_labels],
+            y=[input_positions[label][1] for label in input_labels],
+            mode="markers+text",
+            text=[
+                f"{label}  {_number(probabilities.get(label)):.0%}"
+                for label in input_labels
+            ],
+            textposition="middle left",
+            marker={
+                "size": [
+                    20 + 25 * _number(probabilities.get(label))
+                    for label in input_labels
+                ],
+                "color": [input_colours[label] for label in input_labels],
+                "line": {"color": "#eaf3fb", "width": 1.2},
+            },
+            name="EEG input channels",
+            hovertemplate="%{text}<extra>Classifier input</extra>",
+        )
+    )
+    motor_labels = tuple(motor_positions)
+    motor_colours = [
+        "#ffcf70" if label in fired else
+        "#43c6a4" if label == selected else
+        "#344b63"
+        for label in motor_labels
+    ]
+    figure.add_trace(
+        go.Scatter(
+            x=[motor_positions[label][0] for label in motor_labels],
+            y=[motor_positions[label][1] for label in motor_labels],
+            mode="markers+text",
+            text=[
+                f"{label} · V={_number(potentials.get(label)):.2f}"
+                for label in motor_labels
+            ],
+            textposition="middle right",
+            marker={
+                "size": [
+                    17 + min(22, 24 * _number(potentials.get(label)))
+                    for label in motor_labels
+                ],
+                "color": motor_colours,
+                "line": {"color": "#eaf3fb", "width": 1.1},
+            },
+            customdata=[
+                [
+                    _number(scores.get(label)),
+                    _number(potentials.get(label)),
+                    label in fired,
+                    label == selected,
+                ]
+                for label in motor_labels
+            ],
+            name="Spiking motor neurons",
+            hovertemplate=(
+                "%{text}<br>candidate score: %{customdata[0]:.3f}"
+                "<br>membrane potential: %{customdata[1]:.3f}"
+                "<br>fired this update: %{customdata[2]}"
+                "<br>selected: %{customdata[3]}<extra></extra>"
+            ),
+        )
+    )
+    figure.add_annotation(x=0.0, y=2.0, text="EEG input", showarrow=False, font={"color": "#9eb2c8"})
+    figure.add_annotation(x=2.5, y=2.45, text="Motor skill population", showarrow=False, font={"color": "#9eb2c8"})
+    figure.update_layout(
+        template="plotly_dark",
+        height=460,
+        margin={"l": 25, "r": 35, "t": 35, "b": 15},
+        paper_bgcolor="#0b1420",
+        plot_bgcolor="#0b1420",
+        showlegend=True,
+        legend={"orientation": "h", "y": -0.08},
+        xaxis={"visible": False, "range": [-0.7, 3.6]},
+        yaxis={"visible": False, "range": [-2.65, 2.7], "scaleanchor": "x", "scaleratio": 0.8},
+    )
+    return figure
+
+
+def build_safety_history_figure(rows: list[dict[str, typing.Any]]) -> go.Figure:
+    """Plot the two independent gate decisions over the same live timeline."""
+
+    levels = {"SAFE_STOP": 0, "RESTRICT": 1, "EXECUTE": 2}
+    figure = go.Figure()
+    for key, label, colour in (
+        ("eeg_gate_decision", "EEG input gate", "#5da9f6"),
+        ("motion_gate_decision", "Motion safety gate", "#f2b85d"),
+    ):
+        available = [
+            row for row in rows
+            if str(row.get(key, "")).upper() in levels
+        ]
+        if available:
+            figure.add_trace(
+                go.Scatter(
+                    x=[row["elapsed_s"] for row in available],
+                    y=[levels[str(row[key]).upper()] for row in available],
+                    mode="lines+markers",
+                    line={"color": colour, "width": 2, "shape": "hv"},
+                    marker={"size": 5},
+                    name=label,
+                    customdata=[
+                        row.get("motion_gate_reason", "") for row in available
+                    ],
+                    hovertemplate="%{x:.2f} s · %{y}<br>%{customdata}<extra></extra>",
+                )
+            )
+    figure.update_layout(
+        template="plotly_dark",
+        height=245,
+        margin={"l": 25, "r": 15, "t": 10, "b": 30},
+        paper_bgcolor="#0b1420",
+        plot_bgcolor="#0b1420",
+        xaxis_title="Dashboard time (s)",
+        yaxis={
+            "title": "Gate state",
+            "tickmode": "array",
+            "tickvals": [0, 1, 2],
+            "ticktext": ["SAFE STOP", "RESTRICT", "EXECUTE"],
+            "range": [-0.3, 2.3],
+        },
+        legend={"orientation": "h", "y": 1.14},
+    )
+    return figure
+
+
+def learning_phase_rows(rows: list[dict[str, typing.Any]]) -> dict[str, list[dict[str, typing.Any]]]:
+    """Split a replay into the observed pre-disturbance, low-gain and post-zone phases."""
+
+    if not rows:
+        return {"before": [], "during": [], "after": []}
+    low_gain_indices = [
+        index for index, row in enumerate(rows)
+        if str(row.get("body_zone", "base")).lower() == "low_gain"
+    ]
+    if not low_gain_indices:
+        return {"before": list(rows), "during": [], "after": []}
+    first, last = low_gain_indices[0], low_gain_indices[-1]
+    return {
+        "before": list(rows[:first]),
+        "during": list(rows[first:last + 1]),
+        "after": list(rows[last + 1:]),
+    }
+
+
+def _phase_mean(rows: list[dict[str, typing.Any]], key: str) -> float | None:
+    values = [_number(row.get(key), float("nan")) for row in rows]
+    finite = [value for value in values if math.isfinite(value)]
+    return sum(finite) / len(finite) if finite else None
+
+
 def _age_label(age: float | None) -> str:
     return "No data" if age is None else f"{age:.2f} s"
 
@@ -496,8 +866,8 @@ with st.sidebar:
     auto_refresh = st.toggle("Auto-refresh", value=True)
     refresh_rate = st.select_slider(
         "Refresh interval",
-        options=[0.25, 0.5, 1.0, 2.0],
-        value=0.5,
+        options=[0.1, 0.25, 0.5, 1.0],
+        value=0.25,
         format_func=lambda value: f"{value:g} s",
         disabled=not auto_refresh,
     )
