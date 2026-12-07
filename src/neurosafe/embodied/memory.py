@@ -175,12 +175,110 @@ def memory_study(
     }
 
 
+FINAL_TEST_SEEDS = (211, 223, 239, 251, 269)
+
+
+def choose_validated_condition(report: dict, maximum_scene_slowdown: float = 0.05) -> str:
+    """Choose a global warm-start policy using validation only, or retain cold start."""
+
+    if not isfinite(maximum_scene_slowdown) or not 0 <= maximum_scene_slowdown <= 1:
+        raise ValueError("maximum_scene_slowdown must be in [0, 1]")
+    aggregate = report["aggregate"]
+    cold = aggregate["cold"]
+    if cold["completed"] != cold["missions"] or cold["mean_completed_time_s"] is None:
+        return "cold"
+    candidates = ["cold"]
+    for condition in CONDITIONS[1:]:
+        metrics = aggregate[condition]
+        if (
+            metrics["completed"] != metrics["missions"]
+            or metrics["collisions"] or metrics["margin_violations"]
+            or metrics["mean_completed_time_s"] >= cold["mean_completed_time_s"]
+        ):
+            continue
+        if all(
+            scene[condition]["mean_completed_time_s"] is not None
+            and scene["cold"]["mean_completed_time_s"] is not None
+            and scene[condition]["mean_completed_time_s"]
+            <= scene["cold"]["mean_completed_time_s"] * (1 + maximum_scene_slowdown)
+            for scene in report["by_scene"].values()
+        ):
+            candidates.append(condition)
+    return min(candidates, key=lambda condition: aggregate[condition]["mean_completed_time_s"])
+
+
+def validated_memory_study(
+    validation_report: dict,
+    final_seeds: tuple[int, ...] = FINAL_TEST_SEEDS,
+) -> dict:
+    """Lock the policy on exploratory/validation seeds, then test fresh seeds."""
+
+    previous = set(validation_report["train_seeds"]) | set(validation_report["test_seeds"])
+    if not final_seeds or len(set(final_seeds)) != len(final_seeds) or previous & set(final_seeds):
+        raise ValueError("final test seeds must be unique and disjoint from training and validation")
+    checkpoint = validation_report["checkpoint"]
+    memory = MotorMemory(
+        tuple(
+            (zone, gains["forward"], gains["turn"])
+            for zone, gains in checkpoint["body_gains"].items()
+        ),
+        tuple(checkpoint["skill_weights"].items()),
+    )
+    selected = choose_validated_condition(validation_report)
+    rows = []
+    for scene in SCENES:
+        for seed in final_seeds:
+            for arm, condition in (("reference", "cold"), ("validated", selected)):
+                mission = Mission(scene, "adaptive-spiking", seed)
+                memory.apply(mission, condition)
+                rows.append({**_run(mission), "arm": arm, "condition": condition})
+
+    def summarize(arm: str, scene: str | None = None) -> dict:
+        group = [
+            row for row in rows
+            if row["arm"] == arm and (scene is None or row["scene"] == scene)
+        ]
+        completed = [row for row in group if row["reached_goal"]]
+        return {
+            "missions": len(group),
+            "completed": len(completed),
+            "collisions": sum(row["collisions"] for row in group),
+            "margin_violations": sum(row["samples_inside_margin"] for row in group),
+            "mean_completed_time_s": (
+                round(mean(row["time_s"] for row in completed), 4) if completed else None
+            ),
+        }
+
+    return {
+        "source": "synthetic simulation",
+        "training_seeds": validation_report["train_seeds"],
+        "validation_seeds": validation_report["test_seeds"],
+        "final_test_seeds": list(final_seeds),
+        "selected_condition": selected,
+        "validation_rule": (
+            "All validation missions complete with zero collisions and margin violations; "
+            "mean time improves over cold and no scene is over 5% slower. Otherwise use cold."
+        ),
+        "aggregate": {arm: summarize(arm) for arm in ("reference", "validated")},
+        "by_scene": {
+            scene: {arm: summarize(arm, scene) for arm in ("reference", "validated")}
+            for scene in SCENES
+        },
+        "runs": rows,
+    }
+
+
 def main() -> None:
     result = memory_study()
     output = Path("artifacts/embodied_motor_memory.json")
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    validated = validated_memory_study(result)
+    validated_output = output.with_name("embodied_validated_memory.json")
+    validated_output.write_text(json.dumps(validated, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({
+        "validated_selection": validated["selected_condition"],
+        "validated_aggregate": validated["aggregate"],
         "accepted_checkpoints": result["accepted_checkpoints"],
         "checkpoint": result["checkpoint"],
         "aggregate": result["aggregate"],
