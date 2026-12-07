@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Restrict learned motor selection to the authorized external intent; credit only the winning spiking neuron, and clear pending credit on confirmed HOLD and body-context transitions.
+- Apply the independent EEG quality veto to both benchmark policies and exclude rejected trials from final research-model fitting.
+- Expand paired simulator CI to 100 missions and add aggregate and per-scene safety/completion metrics; add a 30-participant recorded PhysioNet study workflow.
+
 - Add a seeded paired embodied-simulation ablation to compare adaptive-spiking motor control with reward-modulated plasticity enabled versus disabled, including per-run skill weights and outcome deltas.
 
 - Add multi-trial REST-block adaptation for robust EEG feature centre and scale, with bounded log-scale updates, quality/REST confirmation gates and extreme-scale-drift rejection.
