@@ -177,6 +177,12 @@ class LiveTelemetryBuffer:
             )
             self._eeg_history.append(row)
 
+    def on_eeg_message(self, message: Any) -> None:
+        self.update_eeg_json(message.data)
+
+    def on_status_message(self, message: Any) -> None:
+        self.update_status_json(message.data)
+
     def update_status_json(self, raw: str) -> None:
         payload = self._decode_json(raw, TOPICS["status"])
         if payload is None:
@@ -333,10 +339,10 @@ class RosTelemetryBridge:
         self._spin_lock = RLock()
         self._subscriptions = [
             self.node.create_subscription(
-                String, TOPICS["eeg"], self.buffer.update_eeg_json, 20
+                String, TOPICS["eeg"], self.buffer.on_eeg_message, 20
             ),
             self.node.create_subscription(
-                String, TOPICS["status"], self.buffer.update_status_json, 20
+                String, TOPICS["status"], self.buffer.on_status_message, 20
             ),
             self.node.create_subscription(
                 LaserScan, TOPICS["scan"], self.buffer.update_scan, 10
