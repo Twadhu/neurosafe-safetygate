@@ -175,6 +175,18 @@ def test_threshold_helpers_validate_shapes_ranges_and_probabilities():
             np.asarray([[0.9, 0.1], [0.8, 0.2]]),
             np.asarray([1, 1]),
         )
+    with pytest.raises(ValueError, match="each calibration participant"):
+        eh.select_motion_threshold(
+            np.asarray([0, 1, 1, 1]),
+            np.asarray([0.1, 0.9, 0.8, 0.7]),
+            np.asarray([1, 1, 2, 2]),
+        )
+    with pytest.raises(ValueError, match="must contain LEFT and RIGHT"):
+        eh.select_direction_threshold(
+            np.asarray([1, 2, 2]),
+            np.asarray([[0.9, 0.1], [0.1, 0.9], [0.2, 0.8]]),
+            np.asarray([1, 1, 2]),
+        )
     with pytest.raises(ValueError, match="shape"):
         eh.select_single_stage_threshold(
             np.asarray([0, 1]), np.asarray([[0.5, 0.5], [0.2, 0.8]])
