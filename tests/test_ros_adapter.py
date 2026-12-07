@@ -9,6 +9,7 @@ from neurosafe.ros_adapter import (
     build_eeg_prediction_payload,
     command_to_velocity,
     load_replay_rows,
+    lidar_point_inflation_for_footprint,
     parse_lidar_frame,
     pose_from_quaternion,
     project_lidar_obstacles,
@@ -263,3 +264,11 @@ def test_lidar_projection_rejects_invalid_geometry_settings():
     )
     with pytest.raises(ValueError, match="must be positive"):
         project_lidar_obstacles(frame, Pose(0.0, 0.0, 0.0), obstacle_radius_m=0.0)
+
+
+def test_lidar_inflation_covers_the_gazebo_wheel_footprint():
+    inflation = lidar_point_inflation_for_footprint(0.55, 0.55, 0.16)
+    assert inflation + 0.16 == pytest.approx((0.55**2 / 2) ** 0.5)
+    assert lidar_point_inflation_for_footprint(0.2, 0.2, 0.2) == 0.0
+    with pytest.raises(ValueError, match="positive"):
+        lidar_point_inflation_for_footprint(0.0, 0.55, 0.16)
