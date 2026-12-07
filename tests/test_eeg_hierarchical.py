@@ -83,7 +83,7 @@ def test_subject_roles_are_disjoint_and_cover_every_trial():
         assert np.all(np.sum(np.stack(masks).astype(int), axis=0) == 1)
         seen.append(held_out)
     assert seen == list(range(1, 9))
-    with pytest.raises(ValueError, match="at least seven"):
+    with pytest.raises(ValueError, match="at least eight"):
         list(eh._subject_roles(np.repeat([1, 2, 3, 4, 5, 6], 2)))
 
 
