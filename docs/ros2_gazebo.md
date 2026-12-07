@@ -138,6 +138,36 @@ the page reports that ROS 2 is unavailable, run Streamlit inside the sourced ROS
 environment. The dashboard and Gazebo nodes must share the same ROS domain and be able to
 discover one another over the network.
 
+### Neural signal path and live safety telemetry
+
+The /neurosafe/status JSON payload includes a neural_activity object:
+
+- input_probabilities contains the recorded EEG classifier's REST/STOP, LEFT and RIGHT
+  probabilities.
+- input_rate_code converts each class probability into a deterministic 12-slot software
+  rate-code pulse train. This is a visualisation of classifier confidence, not raw EEG samples
+  or recorded biological spikes.
+- candidate_scores, encoded_candidate_levels and membrane_potentials expose the current
+  six motor-skill channels inside the actual SpikeSelector.
+- fired_neurons identifies the skill channels that crossed the software firing threshold at
+  the most recent selector update; selected_neuron reports the chosen motor skill.
+- network_totals reports cumulative event, spike and selector-update counters.
+
+The live scene uses Gazebo odometry to place the robot, /cmd_vel to draw the commanded motion
+vector, and LiDAR returns to mark the nearest observed obstacle. The scene highlights a
+SafetyGate stop state and reports both the nearest LiDAR return and swept_clearance_m, the
+controller's predicted clearance along the proposed motion horizon. The EEG input gate and
+the independent motion gate are shown separately.
+
+The adaptive-learning plot shades the observed periods before entering the low-gain zone,
+inside the zone, and after leaving it. The three phase summaries are calculated from the
+bounded live status history, so a phase remains labelled as not observed until the robot
+actually reaches it. The body model learns from simulated Gazebo odometry and the injected
+software actuator-gain disturbance, not from physical traction measurements.
+
+These are software-level motor-skill units and controller telemetry. They are not individual
+biological neurons, a neuromorphic hardware trace, or a certified safety measurement.
+
 ## 5. Inspect the ROS 2 topics
 
 | Topic | Type | Purpose |
