@@ -163,3 +163,13 @@ neurosafe benchmark-milimbeeg-hierarchical --subjects 1-20 --rest-baseline-trial
 ```
 
 See the [roadmap](docs/roadmap.md) for hardware integration milestones and [MIT license](LICENSE).
+
+
+## Reward-modulated motor-skill learning
+
+The adaptive-spiking controller now uses bounded reward-modulated eligibility traces to adapt
+motor-skill preferences from measured waypoint progress and heading alignment. The live cockpit
+shows per-skill weights, eligibility traces, the latest motor reward and weight trajectories.
+Safety stops discard pending learning traces, and the independent SafetyGate remains authoritative.
+See the [neuromorphic plasticity protocol](docs/neuromorphic_plasticity.md) for the learning rule,
+parameters, evaluation plan and scientific boundaries.
