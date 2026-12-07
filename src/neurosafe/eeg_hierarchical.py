@@ -895,7 +895,9 @@ def run_milimbeeg_hierarchical_benchmark(
         {**origin, **assess_eeg_window_quality(epoch)}
         for origin, epoch in zip(origins, epochs, strict=True)
     ]
-    features = extract_multiscale_epoch_features(np.nan_to_num(epochs), 125.0)
+    features = extract_multiscale_epoch_features(
+        np.nan_to_num(epochs, nan=0.0, posinf=0.0, neginf=0.0), 125.0
+    )
     return run_hierarchical_benchmark(
         features,
         labels,
