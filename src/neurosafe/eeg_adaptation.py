@@ -188,6 +188,20 @@ def _origin_order_key(origin: object, index: int) -> tuple[str, tuple[int, float
     return session, run_key, sample, index
 
 
+def quality_flags_from_origins(origins: Sequence[object]) -> np.ndarray:
+    """Return per-trial quality flags; legacy origins without a flag remain usable."""
+
+    return np.asarray(
+        [
+            bool(origin.get("signal_quality_ok", True))
+            if isinstance(origin, Mapping)
+            else True
+            for origin in origins
+        ],
+        dtype=bool,
+    )
+
+
 def normalize_subjects_with_rest_baseline(
     features: np.ndarray,
     labels: np.ndarray,
@@ -207,18 +221,21 @@ def normalize_subjects_with_rest_baseline(
     values = np.asarray(features, dtype=float)
     targets = np.asarray(labels, dtype=int)
     subject_ids = np.asarray(groups, dtype=int)
-    if values.ndim != 2 or values.shape[0] == 0 or not np.isfinite(values).all():
-        raise ValueError("features must be a finite two-dimensional matrix")
+    if values.ndim != 2 or values.shape[0] == 0:
+        raise ValueError("features must be a two-dimensional matrix")
     if targets.shape != (len(values),) or subject_ids.shape != targets.shape:
         raise ValueError("features, labels and groups must have equal trial counts")
     if len(origins) != len(targets):
         raise ValueError("origins must align with feature trials")
+    quality_flags = quality_flags_from_origins(origins)
+    if not np.isfinite(values[quality_flags]).all():
+        raise ValueError("quality-approved features must contain only finite values")
     if rest_trials_per_subject < minimum_rest_trials:
         raise ValueError(
             f"rest_trials_per_subject must be at least {minimum_rest_trials}"
         )
 
-    normalized = np.empty_like(values)
+    normalized = np.zeros_like(values)
     evaluation_mask = np.ones(len(values), dtype=bool)
     participant_records = []
 
@@ -249,7 +266,8 @@ def normalize_subjects_with_rest_baseline(
         calibration_indices = rest_indices[:rest_trials_per_subject]
         adapter = RestBaselineAdapter(minimum_rest_trials=minimum_rest_trials)
         adapter.fit(values[calibration_indices])
-        normalized[subject_indices] = adapter.transform(values[subject_indices])
+        quality_subject_indices = subject_indices[quality_flags[subject_indices]]
+        normalized[quality_subject_indices] = adapter.transform(values[quality_subject_indices])
         evaluation_mask[calibration_indices] = False
         participant_records.append(
             {
