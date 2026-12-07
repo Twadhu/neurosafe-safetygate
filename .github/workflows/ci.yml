@@ -16,8 +16,10 @@ jobs:
       - run: pip install -e ".[dev,eeg]"
       - run: ruff check .
       - run: pytest --cov=neurosafe --cov-report=term-missing --cov-fail-under=85
-      - name: Run paired embodied plasticity ablation
-        run: neurosafe embodied-ablation --scene delivery --seed 42 --output artifacts/embodied_plasticity_ablation.json
+      - name: Run paired embodied plasticity ablation across all five scenes
+        run: |
+          neurosafe embodied-ablation --seed 7 --seed 19 --seed 31 --seed 42 --seed 53 --seed 67 --seed 73 --seed 89 --seed 101 --seed 113 --output artifacts/embodied_plasticity_ablation.json > /tmp/neurosafe-ablation.log
+          python -c 'import json; d=json.load(open("artifacts/embodied_plasticity_ablation.json")); print(json.dumps({"aggregate":d["aggregate"],"by_scene":d["by_scene"]},indent=2))'
       - name: Upload paired plasticity ablation report
         uses: actions/upload-artifact@v4
         with:
