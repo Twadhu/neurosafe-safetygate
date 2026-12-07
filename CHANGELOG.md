@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Validate ROS 2 odometry quaternions and LiDAR scan quality before motion control; project
+  every valid near-field beam and expose sensor freshness, EEG uncertainty and motor telemetry.
 - Connected the Safety Intelligence Lab's three-class recorded EEG export (REST / LEFT / RIGHT)
   to ROS 2, the event-driven spiking motor selector, the adaptive body model and the 3D Gazebo robot.
 - Added participant selection, probability validation, legacy two-class CSV compatibility,
