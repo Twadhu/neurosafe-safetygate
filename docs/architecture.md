@@ -46,7 +46,8 @@ flowchart TD
     L[Gazebo simulated lidar] --> F
     F -->|accepted intent and speed scale| G[Event-driven spiking motor selector]
     G --> H[Adaptive body model and motion-level SafetyGate]
-    H --> I[3D Gazebo mobile robot]
+    H --> J[Position-dependent actuator-gain zone]
+    J --> I[3D Gazebo mobile robot]
     I --> L
     I --> O[Gazebo odometry]
     O --> H
@@ -63,6 +64,11 @@ clearance before velocity is published. An explicit STOP is sent when replay end
 This is an offline software-in-the-loop connection between recorded EEG, the neuromorphic
 motor-control model and the 3D Gazebo robot. It is not live EEG control or physical-robot
 validation. See [the EEG-to-Gazebo guide](ros2_gazebo.md).
+
+The Gazebo world also includes a visible amber region that injects separate forward and turn
+actuator-gain reductions. The robot's position selects a dedicated body-model context, and
+odometry feedback lets the model learn and compensate for the changed actuation. This is a
+controlled software disturbance, not a physical floor-friction model.
 
 ## 3. Supplementary upper-limb research
 
