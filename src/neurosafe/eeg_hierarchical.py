@@ -9,8 +9,9 @@ from __future__ import annotations
 import csv
 import json
 from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Iterable, Mapping, Sequence
+import itertools
 
 import numpy as np
 
@@ -120,7 +121,7 @@ def extract_multiscale_epoch_features(
             output="sos",
         )
         filtered = sosfiltfilt(sos, values, axis=-1)
-        for start, stop in zip(edges[:-1], edges[1:], strict=True):
+        for start, stop in itertools.pairwise(edges):
             if stop - start < 20:
                 raise ValueError("temporal windows must contain at least 20 samples")
             log_variance = np.log(np.var(filtered[:, :, start:stop], axis=-1) + 1e-20)
@@ -418,7 +419,6 @@ def run_hierarchical_benchmark(
     factories = deps["factories"]
     participant_rows = []
     prediction_rows = []
-    fold_selections = []
     all_confusions = {"single_stage": np.zeros((3, 3), dtype=int), "hierarchical": np.zeros((3, 3), dtype=int)}
     selected_counts = {
         "single_stage": Counter(),
@@ -680,7 +680,7 @@ def run_hierarchical_benchmark(
         "dataset": dataset,
         "task": task,
         "subjects": sorted(int(value) for value in np.unique(subject_groups)),
-        "trials": int(len(y)),
+        "trials": len(y),
         "class_counts": {
             class_names[index]: int(np.sum(y == index)) for index in CLASSES
         },
