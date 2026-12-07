@@ -6,6 +6,7 @@ import pytest
 from neurosafe.embodied.world import Pose
 from neurosafe.models import Command
 from neurosafe.ros_adapter import (
+    actuation_gain_region,
     build_eeg_prediction_payload,
     command_to_velocity,
     lidar_point_inflation_for_footprint,
@@ -352,3 +353,23 @@ def test_ros_eeg_payload_parser_rejects_future_timestamps_but_leaves_staleness_t
     payload["created_at"] = 1.0
     prediction = parse_eeg_prediction_payload(payload, now=10.0)
     assert prediction.created_at == 1.0
+
+
+def test_actuation_gain_region_selects_and_restores_the_adaptive_body_context():
+    assert actuation_gain_region(0.5, 1.2, 3.55, 0.63, 0.68) == ("base", 1.0, 1.0)
+    assert actuation_gain_region(2.0, 1.2, 3.55, 0.63, 0.68) == ("low_gain", 0.63, 0.68)
+    assert actuation_gain_region(3.55, 1.2, 3.55, 0.63, 0.68) == ("base", 1.0, 1.0)
+
+
+@pytest.mark.parametrize(
+    ("values", "message"),
+    [
+        ((float("nan"), 1.2, 3.55, 0.63, 0.68), "finite"),
+        ((2.0, 3.55, 1.2, 0.63, 0.68), "less than"),
+        ((2.0, 1.2, 3.55, 0.0, 0.68), "in (0, 1]"),
+        ((2.0, 1.2, 3.55, 0.63, 1.2), "in (0, 1]"),
+    ],
+)
+def test_actuation_gain_region_rejects_invalid_settings(values, message):
+    with pytest.raises(ValueError, match=message):
+        actuation_gain_region(*values)
