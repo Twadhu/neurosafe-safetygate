@@ -1,3 +1,4 @@
+import csv
 import json
 
 import numpy as np
@@ -325,6 +326,15 @@ def test_low_quality_trials_are_excluded_from_fit_and_forced_to_hold(tmp_path):
     assert result["decision_reason_counts"]["signal_quality_rejected"] == 8
     assert result["signal_quality"]["rejected_trials"] == 8
     assert sum(result["decision_reason_counts"].values()) == len(labels)
+    with (tmp_path / "predictions.csv").open(encoding="utf-8") as stream:
+        rejected = [row for row in csv.DictReader(stream) if row["signal_quality_ok"] == "False"]
+    assert len(rejected) == 8
+    assert all(row["single_stage_action"] == "REST" for row in rejected)
+    assert all(row["hierarchical_action"] == "REST" for row in rejected)
+    import joblib
+
+    model = joblib.load(tmp_path / "hierarchical_eeg_decoder.joblib")
+    assert model["fit_quality_approved_trials"] == len(labels) - 8
 
 
 def test_hierarchical_benchmark_supports_rest_baseline_adaptation(tmp_path):
