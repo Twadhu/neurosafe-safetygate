@@ -32,6 +32,7 @@ THRESHOLD_GRID = tuple(np.linspace(0.0, 1.0, 101)) + (1.01,)
 def _dependencies():
     try:
         import joblib
+        from sklearn.calibration import CalibratedClassifierCV
         from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
         from sklearn.linear_model import LogisticRegression
         from sklearn.metrics import balanced_accuracy_score, confusion_matrix, f1_score
@@ -62,15 +63,18 @@ def _dependencies():
                 C=3.0, class_weight="balanced", max_iter=3000, random_state=42
             )
         ),
-        "rbf_svc_c_1": lambda: scaled(
-            SVC(
-                C=1.0,
-                kernel="rbf",
-                gamma="scale",
-                class_weight="balanced",
-                probability=True,
-                random_state=42,
-            )
+        "rbf_svc_c_1": lambda: CalibratedClassifierCV(
+            estimator=scaled(
+                SVC(
+                    C=1.0,
+                    kernel="rbf",
+                    gamma="scale",
+                    class_weight="balanced",
+                    random_state=42,
+                )
+            ),
+            method="sigmoid",
+            cv=3,
         ),
         "shrinkage_lda": lambda: scaled(
             LinearDiscriminantAnalysis(solver="lsqr", shrinkage="auto")
