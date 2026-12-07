@@ -230,7 +230,7 @@ def test_rest_baseline_ignores_quality_rejected_calibration_trials():
             [3.0, 4.0],
             [4.0, 5.0],
             [5.0, 6.0],
-            [1000.0, 1000.0],
+            [np.nan, np.nan],
             [8.0, 9.0],
         ]
     )
@@ -246,4 +246,5 @@ def test_rest_baseline_ignores_quality_rejected_calibration_trials():
     assert np.allclose(np.median(normalized[:5], axis=0), 0.0, atol=1e-8)
     assert not evaluation_mask[:5].any()
     assert evaluation_mask[5]
+    assert np.array_equal(normalized[5], np.zeros(2))
     assert metadata["calibration_trials_excluded"] == 5
