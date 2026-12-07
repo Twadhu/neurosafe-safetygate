@@ -113,6 +113,8 @@ dashboard dependencies if needed, then launch the existing multi-page app:
 
 ```bash
 source /opt/ros/jazzy/setup.bash
+python3 -m venv --system-site-packages .venv
+source .venv/bin/activate
 source ros2_ws/install/setup.bash
 python -m pip install -e ".[dashboard]"
 python -m streamlit run app/embodied_simulator.py
