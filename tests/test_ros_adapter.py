@@ -305,29 +305,38 @@ def test_ros_eeg_payload_parser_accepts_valid_three_class_predictions():
 
 
 @pytest.mark.parametrize(
-    "payload",
+    ("payload", "error"),
     [
-        [],
-        {"command": "LEFT", "probabilities": [], "created_at": 10.0},
-        {
-            "command": "LEFT",
-            "probabilities": {"STOP": 0.1, "LEFT": 0.8, "RIGHT": 0.1},
-            "created_at": 10.0,
-        },
-        {
-            "command": "LEFT",
-            "probabilities": {"STOP": 0.1, "LEFT": True, "RIGHT": 0.1},
-            "created_at": 10.0,
-        },
-        {
-            "command": "LEFT",
-            "probabilities": {"STOP": 0.1, "LEFT": 0.2, "RIGHT": 0.7},
-            "created_at": 10.0,
-        },
+        ([], TypeError),
+        ({"command": "LEFT", "probabilities": [], "created_at": 10.0}, ValueError),
+        (
+            {
+                "command": "LEFT",
+                "probabilities": {"STOP": 0.1, "LEFT": 0.8, "RIGHT": 0.1},
+                "created_at": 10.0,
+            },
+            ValueError,
+        ),
+        (
+            {
+                "command": "LEFT",
+                "probabilities": {"STOP": 0.1, "LEFT": True, "RIGHT": 0.1},
+                "created_at": 10.0,
+            },
+            ValueError,
+        ),
+        (
+            {
+                "command": "LEFT",
+                "probabilities": {"STOP": 0.1, "LEFT": 0.2, "RIGHT": 0.7},
+                "created_at": 10.0,
+            },
+            ValueError,
+        ),
     ],
 )
-def test_ros_eeg_payload_parser_rejects_malformed_or_inconsistent_messages(payload):
-    with pytest.raises(ValueError):
+def test_ros_eeg_payload_parser_rejects_malformed_or_inconsistent_messages(payload, error):
+    with pytest.raises(error):
         parse_eeg_prediction_payload(payload, now=10.0)
 
 
