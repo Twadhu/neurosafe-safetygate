@@ -123,6 +123,12 @@ def main() -> None:
     hierarchical_eeg.add_argument("--output-dir", default="artifacts/physionet_hierarchical")
     hierarchical_eeg.add_argument("--false-motion-limit", type=float, default=0.10)
     hierarchical_eeg.add_argument("--wrong-direction-limit", type=float, default=0.20)
+    hierarchical_eeg.add_argument(
+        "--rest-baseline-trials",
+        type=int,
+        default=0,
+        help="Use this many initial confirmed REST trials per participant for baseline calibration",
+    )
 
     hierarchical_milimbeeg = subparsers.add_parser(
         "benchmark-milimbeeg-hierarchical",
@@ -135,6 +141,12 @@ def main() -> None:
     )
     hierarchical_milimbeeg.add_argument("--false-motion-limit", type=float, default=0.10)
     hierarchical_milimbeeg.add_argument("--wrong-direction-limit", type=float, default=0.20)
+    hierarchical_milimbeeg.add_argument(
+        "--rest-baseline-trials",
+        type=int,
+        default=0,
+        help="Use this many initial confirmed REST trials per participant for baseline calibration",
+    )
 
     args = parser.parse_args()
     if args.command == "simulate":
@@ -209,6 +221,7 @@ def main() -> None:
             output_dir=args.output_dir,
             maximum_false_motion_rate=args.false_motion_limit,
             maximum_wrong_direction_rate=args.wrong_direction_limit,
+            rest_baseline_trials=args.rest_baseline_trials,
         )
         print(json.dumps(result, indent=2))
     elif args.command == "benchmark-milimbeeg-hierarchical":
@@ -218,6 +231,7 @@ def main() -> None:
             output_dir=args.output_dir,
             maximum_false_motion_rate=args.false_motion_limit,
             maximum_wrong_direction_rate=args.wrong_direction_limit,
+            rest_baseline_trials=args.rest_baseline_trials,
         )
         print(json.dumps(result, indent=2))
 
