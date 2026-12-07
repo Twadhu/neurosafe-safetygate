@@ -163,7 +163,7 @@ def test_subject_normalization_rejects_missing_rest_calibration():
 
 
 def test_subject_normalization_requires_aligned_data_and_valid_budget():
-    with pytest.raises(ValueError, match="equal trial counts"):
+    with pytest.raises(ValueError, match="origins must align"):
         normalize_subjects_with_rest_baseline(
             np.ones((6, 2)),
             np.asarray([0, 0, 0, 0, 1, 2]),
