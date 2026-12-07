@@ -298,6 +298,7 @@ class MotorController:
         *,
         intent: Command | None = None,
         input_speed_scale: float = 1.0,
+        intent_confidence: float = 1.0,
     ) -> Action:
         self.feedback = None
         if not isfinite(input_speed_scale) or not 0.0 <= input_speed_scale <= 1.0:
@@ -306,6 +307,14 @@ class MotorController:
             self.network.reset()
             return Action(
                 "wait", Twist(), Decision.SAFE_STOP, "invalid external intent speed scale"
+            )
+
+        if not isfinite(intent_confidence) or not 0.0 <= intent_confidence <= 1.0:
+            self._prior = None
+            self._applied = Twist()
+            self.network.reset()
+            return Action(
+                "wait", Twist(), Decision.SAFE_STOP, "invalid EEG intent confidence"
             )
 
         standby = Action("wait", Twist(), Decision.EXECUTE, "waiting for a usable action")
@@ -350,7 +359,9 @@ class MotorController:
                 observation, replace(standby, decision=Decision.SAFE_STOP, reason="no clear route")
             )
         target = self.route[0]
-        scores, motions = self._candidates(observation, target, intent)
+        scores, motions = self._candidates(
+            observation, target, intent, intent_confidence
+        )
         if self.mode == "adaptive-spiking":
             skill = self.network.select(scores, now)
         else:
@@ -372,6 +383,7 @@ class MotorController:
         observation: Observation,
         target: Point,
         intent: Command | None = None,
+        intent_confidence: float = 1.0,
     ) -> tuple[dict[str, float], dict[str, Twist]]:
         pose = observation.pose
         distance = hypot(target[0] - pose.x, target[1] - pose.y)
@@ -420,7 +432,9 @@ class MotorController:
                     motions.pop(skill, None)
                     continue
                 motions[skill] = biased
-            scores[skill] = max(scores[skill], 0.96)
+            # The quantised EEG rate code modulates the accepted intent's motor-cell drive.
+            rate_coded_drive = 0.92 + 0.04 * intent_confidence
+            scores[skill] = max(scores[skill], rate_coded_drive)
             intent_applied = True
             break
 
