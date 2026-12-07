@@ -1049,8 +1049,9 @@ def live_dashboard() -> None:
             config={"displaylogo": False},
         )
         st.caption(
-            "Twelve deterministic rate-code slots visualise how the recorded classifier "
-            "probabilities are encoded into software input events. These are not raw EEG samples."
+            "Twelve deterministic rate-code slots show the recorded classifier probabilities. "
+            "The accepted LEFT / RIGHT rate also modulates the motor-cell input after SafetyGate. "
+            "These are software events, not raw EEG samples."
         )
         st.subheader("2. Active spiking motor-cell population")
         st.plotly_chart(
@@ -1062,16 +1063,21 @@ def live_dashboard() -> None:
         active_cells = neural_activity.get("fired_neurons", [])
         selected_cell = neural_activity.get("selected_neuron", "wait")
         spike_age = neural_activity.get("last_spike_age_s")
-        cell_metrics = st.columns(3)
+        cell_metrics = st.columns(4)
         cell_metrics[0].metric("Cells fired at last update", len(active_cells))
         cell_metrics[1].metric("Selected motor cell", selected_cell)
         cell_metrics[2].metric(
+            "Gate-approved EEG drive",
+            f"{_number(neural_activity.get('gated_intent_rate')):.2f}",
+        )
+        cell_metrics[3].metric(
             "Last spike age",
             f"{_number(spike_age):.2f} s" if spike_age is not None else "No spike yet",
         )
         st.caption(
-            "Motor-cell firing and membrane potentials are read from the actual software "
-            "SpikeSelector state. They are not measurements from biological neurons."
+            "The rate-coded LEFT / RIGHT intensity modulates the gate-approved motor-candidate "
+            "score that drives SpikeSelector. Motor-cell firing and membrane potentials are "
+            "software controller state, not measurements from biological neurons."
         )
         st.divider()
         st.subheader("3. Event-driven spiking motor selector")
