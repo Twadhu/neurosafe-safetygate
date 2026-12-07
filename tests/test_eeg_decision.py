@@ -1,4 +1,3 @@
-import numpy as np
 import pytest
 
 from neurosafe.eeg_decision import decide_hierarchical_intent
