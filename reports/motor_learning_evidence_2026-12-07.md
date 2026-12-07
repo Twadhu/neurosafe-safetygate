@@ -45,3 +45,24 @@ on the eligible cohort. Do not interpret requested participant count as complete
 
 All motor results are from a synthetic simulator, not physical hardware, clinical outcomes,
 or live EEG control. The motor memory feature is not yet integrated into the live ROS controller.
+
+
+## Completed follow-up runs (verified on GitHub Actions, 2026-12-08)
+
+[Phase-1 final CI](https://github.com/Twadhu/neurosafe-safetygate/actions/runs/47916337740)
+passed 219 tests at 90.07% coverage. The validation gate selected skill-memory rather than
+combined-memory. On the separate final five seeds, both arms completed 25/25 missions
+with zero collisions and margin violations. Mean time changed from 13.516 to 12.836 s
+(5.03% lower). This is simulator-specific and does not contradict the later hidden-context
+study's finding that warm memory had no measured performance advantage in that different protocol.
+
+The [restarted PhysioNet study](https://github.com/Twadhu/neurosafe-safetygate/actions/runs/47916030318)
+completed successfully. Of 30 requested participants, 24 met the quality eligibility rule;
+participants 3, 9, 10, 17, 22 and 28 were excluded. Both arms scored 2,040 trials, reserving
+120 REST calibration trials. Participant-mean hierarchical motion coverage was 0% without
+REST calibration and 0.37% with it. Participant-mean REST false motion was 0.21% and 0.42%,
+respectively. The calibrated hierarchical decoder held 99.63% of movement trials; the
+absence of wrong-direction commands does not establish useful control. The EEG decoder
+remains a research bottleneck, not a deployable generalized brain interface.
+
+[EEG evidence artifact](https://github.com/Twadhu/neurosafe-safetygate/actions/runs/47916030318/artifacts/16103785292).
