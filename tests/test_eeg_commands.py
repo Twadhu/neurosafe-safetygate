@@ -75,7 +75,10 @@ def test_multiscale_loader_extracts_temporal_motor_cortex_features(monkeypatch, 
     assert np.all(groups == 1)
     assert np.isfinite(features).all()
     assert len(origins) == 9
-    assert origins[0] == {"participant": 1, "run": 4, "start_sample": 160}
+    assert {key: origins[0][key] for key in ("participant", "run", "start_sample")} == {
+        "participant": 1, "run": 4, "start_sample": 160
+    }
+    assert origins[0]["signal_quality_ok"] is True
 
 
 def test_participant_roles_and_outer_coverage(example):
