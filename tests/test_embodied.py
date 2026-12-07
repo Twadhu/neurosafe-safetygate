@@ -272,6 +272,41 @@ def test_external_safety_restriction_scales_the_applied_motor_motion():
     assert restricted.motion.turn == pytest.approx(unrestricted.motion.turn * 0.35)
 
 
+def test_rate_coded_eeg_confidence_modulates_the_preferred_motor_cell():
+    observation = Observation(0.0, Pose(0, 0, 0), ())
+    strong = MotorController("adaptive-spiking").step(
+        observation,
+        DESTINATION,
+        0.0,
+        intent=Command.LEFT,
+        intent_confidence=1.0,
+    )
+    moderate = MotorController("adaptive-spiking").step(
+        observation,
+        DESTINATION,
+        0.0,
+        intent=Command.LEFT,
+        intent_confidence=0.5,
+    )
+    assert strong.scores["arc_left"] == pytest.approx(0.96)
+    assert moderate.scores["arc_left"] == pytest.approx(0.94)
+    assert strong.scores["arc_left"] > moderate.scores["arc_left"]
+
+
+def test_invalid_eeg_intent_confidence_fails_closed():
+    observation = Observation(0.0, Pose(0, 0, 0), ())
+    action = MotorController("adaptive-spiking").step(
+        observation,
+        DESTINATION,
+        0.0,
+        intent=Command.LEFT,
+        intent_confidence=float("nan"),
+    )
+    assert action.decision == Decision.SAFE_STOP
+    assert action.motion == Twist()
+    assert action.reason == "invalid EEG intent confidence"
+
+
 def test_invalid_external_speed_scale_fails_closed():
     observation = Observation(0.0, Pose(0, 0, 0), ())
     action = MotorController("fixed").step(
