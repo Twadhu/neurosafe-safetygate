@@ -1187,20 +1187,23 @@ def live_dashboard() -> None:
             for skill in ("advance", "arc_left", "arc_right", "pivot_left", "pivot_right")
         ]
         numeric_weights = [value for value in numeric_weights if math.isfinite(value)]
-        plasticity_metrics = st.columns(4)
+        plasticity_metrics = st.columns(5)
         plasticity_metrics[0].metric(
+            "Plasticity mode", "ON" if neural_activity.get("plasticity_enabled", True) else "OFF"
+        )
+        plasticity_metrics[1].metric(
             "Synaptic updates", int(_number(neural_activity.get("plasticity_updates")))
         )
         last_reward = neural_activity.get("last_motor_reward")
-        plasticity_metrics[1].metric(
+        plasticity_metrics[2].metric(
             "Last motor reward",
             f"{_number(last_reward):+.3f}" if last_reward is not None else "Waiting",
         )
-        plasticity_metrics[2].metric(
+        plasticity_metrics[3].metric(
             "Minimum skill weight",
             f"{min(numeric_weights):.3f}" if numeric_weights else "Waiting",
         )
-        plasticity_metrics[3].metric(
+        plasticity_metrics[4].metric(
             "Maximum skill weight",
             f"{max(numeric_weights):.3f}" if numeric_weights else "Waiting",
         )
