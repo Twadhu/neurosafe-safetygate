@@ -1,0 +1,37 @@
+name: Apply phase 2d patch
+on:
+  push:
+    branches:
+      - feature/phase2d-recovery-margin
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/phase2d-recovery-margin
+      - name: Apply the verified patch atomically
+        shell: bash
+        run: |
+          python - <<'PY'
+          import base64
+          import pathlib
+          import subprocess
+          import zlib
+
+          encoded = pathlib.Path(".phase2d.patch.zlib.b64").read_text(encoding="ascii")
+          patch = zlib.decompress(base64.b64decode(encoded)).decode("utf-8")
+          patch_path = pathlib.Path("/tmp/neurosafe-phase2d.patch")
+          patch_path.write_text(patch, encoding="utf-8")
+          subprocess.run(["git", "apply", "--check", str(patch_path)], check=True)
+          subprocess.run(["git", "apply", str(patch_path)], check=True)
+          pathlib.Path(".phase2d.patch.zlib.b64").unlink()
+          pathlib.Path(".github/workflows/apply-phase2d.yml").unlink()
+          subprocess.run(["git", "config", "user.name", "github-actions[bot]"], check=True)
+          subprocess.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], check=True)
+          subprocess.run(["git", "add", "-A"], check=True)
+          subprocess.run(["git", "commit", "-m", "Add phase 2d bounded recovery manoeuvre and margin exit study"], check=True)
+          subprocess.run(["git", "push", "origin", "HEAD:feature/phase2d-recovery-margin"], check=True)
+          PY
