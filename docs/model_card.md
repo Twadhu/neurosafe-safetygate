@@ -51,6 +51,11 @@ before velocity is published. The CSV does not contain synchronized robot sensor
 lidar and odometry are generated independently. This is an offline software-in-the-loop test,
 not live EEG control.
 
+The world includes an amber, position-defined actuator-gain disturbance region. Inside it, the
+ROS 2 node scales forward and turning actuation separately and selects a dedicated body-model
+context. The adaptive model estimates the resulting motion change from odometry. This is a
+software-injected actuator-gain disturbance, not a simulated material-friction measurement.
+
 ## Safety policy
 
 SafetyGate checks prediction validity, confidence, normalized entropy, command age,
