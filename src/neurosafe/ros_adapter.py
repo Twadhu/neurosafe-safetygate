@@ -2,16 +2,157 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass
-from math import isfinite
+from math import atan2, ceil, cos, isfinite, sin, sqrt
 from pathlib import Path
 
+from .embodied.world import Pose
 from .models import Command
+from .robot_simulator import CircleObstacle
 
 
 @dataclass(frozen=True)
 class VelocityCommand:
     linear_x: float
     angular_z: float
+
+
+@dataclass(frozen=True)
+class LidarFrame:
+    """Validated LaserScan data, with no-return beams represented as range_max."""
+
+    ranges: tuple[float | None, ...]
+    angle_min: float
+    angle_increment: float
+    range_min: float
+    range_max: float
+    closest_range_m: float
+    valid_beams: int
+    total_beams: int
+
+
+def pose_from_quaternion(
+    x: float,
+    y: float,
+    qx: float,
+    qy: float,
+    qz: float,
+    qw: float,
+) -> Pose:
+    """Convert finite odometry position and a normalised-safe quaternion to a 2D pose."""
+
+    values = (x, y, qx, qy, qz, qw)
+    if not all(isfinite(float(value)) for value in values):
+        raise ValueError("Odometry position and quaternion must be finite")
+
+    norm = sqrt(qx * qx + qy * qy + qz * qz + qw * qw)
+    if norm < 1e-6:
+        raise ValueError("Odometry quaternion must have a non-zero norm")
+
+    qx, qy, qz, qw = (value / norm for value in (qx, qy, qz, qw))
+    sin_yaw = 2.0 * (qw * qz + qx * qy)
+    cos_yaw = 1.0 - 2.0 * (qy * qy + qz * qz)
+    return Pose(float(x), float(y), atan2(sin_yaw, cos_yaw))
+
+
+def parse_lidar_frame(
+    ranges,
+    *,
+    angle_min: float,
+    angle_increment: float,
+    range_min: float,
+    range_max: float,
+    minimum_valid_fraction: float = 0.50,
+) -> LidarFrame:
+    """Validate a scan and distinguish clear +inf beams from corrupt measurements."""
+
+    try:
+        values = tuple(float(value) for value in ranges)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("LiDAR ranges must be numeric") from exc
+
+    if not values:
+        raise ValueError("LiDAR scan is empty")
+
+    metadata = (angle_min, angle_increment, range_min, range_max, minimum_valid_fraction)
+    if not all(isfinite(float(value)) for value in metadata):
+        raise ValueError("LiDAR metadata must be finite")
+    if range_min < 0 or range_max <= range_min:
+        raise ValueError("LiDAR range limits are invalid")
+    if len(values) > 1 and angle_increment == 0:
+        raise ValueError("LiDAR angle increment must be non-zero for multiple beams")
+    if not 0 < minimum_valid_fraction <= 1:
+        raise ValueError("minimum_valid_fraction must be in (0, 1]")
+
+    normalised: list[float | None] = []
+    valid_values: list[float] = []
+    for distance in values:
+        if distance == float("inf"):
+            # Positive infinity is a conventional no-return beam, not an obstacle.
+            normalised.append(float(range_max))
+            valid_values.append(float(range_max))
+        elif isfinite(distance) and range_min <= distance <= range_max:
+            normalised.append(distance)
+            valid_values.append(distance)
+        else:
+            normalised.append(None)
+
+    required = max(1, ceil(len(values) * minimum_valid_fraction))
+    if len(valid_values) < required:
+        raise ValueError(
+            f"LiDAR scan has too few valid beams: {len(valid_values)}/{len(values)}"
+        )
+
+    return LidarFrame(
+        ranges=tuple(normalised),
+        angle_min=float(angle_min),
+        angle_increment=float(angle_increment),
+        range_min=float(range_min),
+        range_max=float(range_max),
+        closest_range_m=min(valid_values),
+        valid_beams=len(valid_values),
+        total_beams=len(values),
+    )
+
+
+def project_lidar_obstacles(
+    frame: LidarFrame,
+    pose: Pose,
+    *,
+    sensor_offset_m: float = 0.28,
+    maximum_distance_m: float = 3.0,
+    obstacle_radius_m: float = 0.12,
+) -> tuple[CircleObstacle, ...]:
+    """Project every valid near-field beam into world-frame obstacle points."""
+
+    settings = (sensor_offset_m, maximum_distance_m, obstacle_radius_m)
+    pose_values = (pose.x, pose.y, pose.heading)
+    if not all(isfinite(value) for value in (*settings, *pose_values)):
+        raise ValueError("LiDAR projection settings and robot pose must be finite")
+    if sensor_offset_m < 0 or maximum_distance_m <= 0 or obstacle_radius_m <= 0:
+        raise ValueError("LiDAR projection distances and radius must be positive")
+
+    sensor_x = pose.x + sensor_offset_m * cos(pose.heading)
+    sensor_y = pose.y + sensor_offset_m * sin(pose.heading)
+    obstacles: dict[tuple[int, int], CircleObstacle] = {}
+
+    for index, distance in enumerate(frame.ranges):
+        if distance is None or distance < max(frame.range_min, 0.10):
+            continue
+        if distance >= min(frame.range_max, maximum_distance_m):
+            continue
+
+        angle = pose.heading + frame.angle_min + index * frame.angle_increment
+        x = sensor_x + distance * cos(angle)
+        y = sensor_y + distance * sin(angle)
+        # Five-centimetre spatial bins reduce duplicate returns without sparse sampling.
+        key = (round(x * 20), round(y * 20))
+        obstacles[key] = CircleObstacle(
+            key[0] / 20,
+            key[1] / 20,
+            obstacle_radius_m,
+        )
+
+    return tuple(obstacles[key] for key in sorted(obstacles))
 
 
 def command_to_velocity(
