@@ -1,0 +1,259 @@
+"""Participant-specific REST baseline calibration and bounded online drift tracking.
+
+The adapter is intentionally label-safe: online updates require an externally confirmed REST
+period and an independent signal-quality check. It never learns from its own predicted labels.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+
+import numpy as np
+
+
+class RestBaselineAdapter:
+    """Robustly centre and scale EEG features using a confirmed REST calibration block."""
+
+    def __init__(
+        self,
+        minimum_rest_trials: int = 5,
+        learning_rate: float = 0.05,
+        maximum_step_scale: float = 0.25,
+        scale_floor: float = 0.05,
+        maximum_sample_drift: float = 8.0,
+        maximum_baseline_shift: float = 3.0,
+    ) -> None:
+        if minimum_rest_trials < 3:
+            raise ValueError("minimum_rest_trials must be at least 3")
+        if not 0 < learning_rate <= 0.25:
+            raise ValueError("learning_rate must be in (0, 0.25]")
+        if not 0 < maximum_step_scale <= 1:
+            raise ValueError("maximum_step_scale must be in (0, 1]")
+        if not np.isfinite(scale_floor) or scale_floor <= 0:
+            raise ValueError("scale_floor must be finite and positive")
+        if maximum_sample_drift <= 0 or maximum_baseline_shift <= 0:
+            raise ValueError("drift limits must be positive")
+
+        self.minimum_rest_trials = minimum_rest_trials
+        self.learning_rate = learning_rate
+        self.maximum_step_scale = maximum_step_scale
+        self.scale_floor = scale_floor
+        self.maximum_sample_drift = maximum_sample_drift
+        self.maximum_baseline_shift = maximum_baseline_shift
+        self.center_: np.ndarray | None = None
+        self.initial_center_: np.ndarray | None = None
+        self.scale_: np.ndarray | None = None
+        self.update_count = 0
+        self.rejected_update_count = 0
+        self.recalibration_required = False
+
+    def fit(self, rest_features: np.ndarray) -> RestBaselineAdapter:
+        """Fit robust centre and scale from explicitly labelled REST calibration trials."""
+
+        values = np.asarray(rest_features, dtype=float)
+        if values.ndim != 2 or values.shape[1] == 0:
+            raise ValueError("rest_features must be a two-dimensional feature matrix")
+        if len(values) < self.minimum_rest_trials:
+            raise ValueError(
+                f"at least {self.minimum_rest_trials} confirmed REST trials are required"
+            )
+        if not np.isfinite(values).all():
+            raise ValueError("rest_features must contain only finite values")
+
+        center = np.median(values, axis=0)
+        mad = np.median(np.abs(values - center), axis=0)
+        scale = np.maximum(1.4826 * mad, self.scale_floor)
+        self.center_ = center.copy()
+        self.initial_center_ = center.copy()
+        self.scale_ = scale
+        self.update_count = 0
+        self.rejected_update_count = 0
+        self.recalibration_required = False
+        return self
+
+    def _require_fitted(self) -> tuple[np.ndarray, np.ndarray]:
+        if self.center_ is None or self.scale_ is None:
+            raise RuntimeError("RestBaselineAdapter must be fitted before use")
+        return self.center_, self.scale_
+
+    def transform(self, features: np.ndarray) -> np.ndarray:
+        """Convert one feature vector or a batch to robust REST-relative units."""
+
+        center, scale = self._require_fitted()
+        values = np.asarray(features, dtype=float)
+        if values.ndim not in (1, 2) or values.shape[-1] != len(center):
+            raise ValueError("features must have the fitted feature dimension")
+        if not np.isfinite(values).all():
+            raise ValueError("features must contain only finite values")
+        return (values - center) / scale
+
+    @property
+    def baseline_shift_score(self) -> float:
+        """Median baseline displacement from the initial calibration, in robust scales."""
+
+        center, scale = self._require_fitted()
+        assert self.initial_center_ is not None
+        return float(np.median(np.abs(center - self.initial_center_) / scale))
+
+    def observe_rest(
+        self,
+        feature: np.ndarray,
+        *,
+        confirmed_rest: bool,
+        quality_ok: bool,
+    ) -> dict[str, object]:
+        """Slowly adapt only during externally confirmed, quality-checked REST periods."""
+
+        center, scale = self._require_fitted()
+        value = np.asarray(feature, dtype=float)
+        if value.shape != center.shape or not np.isfinite(value).all():
+            raise ValueError("feature must be a finite vector matching the fitted dimensions")
+
+        if not confirmed_rest:
+            self.rejected_update_count += 1
+            return self._update_result(False, "rest_not_confirmed", 0.0)
+        if not quality_ok:
+            self.rejected_update_count += 1
+            return self._update_result(False, "signal_quality_rejected", 0.0)
+        if self.recalibration_required:
+            self.rejected_update_count += 1
+            return self._update_result(False, "recalibration_required", 0.0)
+
+        drift_score = float(np.median(np.abs((value - center) / scale)))
+        if drift_score > self.maximum_sample_drift:
+            self.rejected_update_count += 1
+            return self._update_result(False, "extreme_drift_sample", drift_score)
+
+        maximum_step = self.maximum_step_scale * scale
+        bounded_delta = np.clip(value - center, -maximum_step, maximum_step)
+        self.center_ = center + self.learning_rate * bounded_delta
+        self.update_count += 1
+
+        shift_score = self.baseline_shift_score
+        if shift_score > self.maximum_baseline_shift:
+            self.recalibration_required = True
+        return self._update_result(True, "baseline_updated", drift_score)
+
+    def _update_result(
+        self, updated: bool, reason: str, drift_score: float
+    ) -> dict[str, object]:
+        return {
+            "updated": updated,
+            "reason": reason,
+            "drift_score": float(drift_score),
+            "baseline_shift_score": self.baseline_shift_score,
+            "recalibration_required": self.recalibration_required,
+            "update_count": self.update_count,
+            "rejected_update_count": self.rejected_update_count,
+        }
+
+    def diagnostics(self) -> dict[str, object]:
+        center, scale = self._require_fitted()
+        return {
+            "feature_count": len(center),
+            "update_count": self.update_count,
+            "rejected_update_count": self.rejected_update_count,
+            "baseline_shift_score": self.baseline_shift_score,
+            "recalibration_required": self.recalibration_required,
+            "scale_floor": self.scale_floor,
+        }
+
+
+def _origin_order_key(origin: object, index: int) -> tuple[str, tuple[int, float | str], int, int]:
+    if isinstance(origin, Mapping):
+        run = origin.get("run", 0)
+        position = origin.get(
+            "start_sample",
+            origin.get("event_sample", origin.get("trial_index", origin.get("trial", index))),
+        )
+        session = str(origin.get("session", ""))
+    else:
+        run = 0
+        position = index
+        session = ""
+
+    try:
+        run_key: tuple[int, float | str] = (0, float(run))
+    except (TypeError, ValueError):
+        run_key = (1, str(run))
+    try:
+        sample = int(position)
+    except (TypeError, ValueError):
+        sample = index
+    return session, run_key, sample, index
+
+
+def normalize_subjects_with_rest_baseline(
+    features: np.ndarray,
+    labels: np.ndarray,
+    groups: np.ndarray,
+    origins: Sequence[object],
+    *,
+    rest_trials_per_subject: int = 5,
+    minimum_rest_trials: int = 5,
+) -> tuple[np.ndarray, np.ndarray, dict[str, object]]:
+    """REST-calibrate each participant and exclude calibration trials from scored data.
+
+    This is a few-shot baseline-calibration protocol, not zero-shot evaluation. The REST labels
+    identify a dedicated neutral calibration block; no movement labels from the new participant
+    are used to adapt the feature representation.
+    """
+
+    values = np.asarray(features, dtype=float)
+    targets = np.asarray(labels, dtype=int)
+    subject_ids = np.asarray(groups, dtype=int)
+    if values.ndim != 2 or values.shape[0] == 0 or not np.isfinite(values).all():
+        raise ValueError("features must be a finite two-dimensional matrix")
+    if targets.shape != (len(values),) or subject_ids.shape != targets.shape:
+        raise ValueError("features, labels and groups must have equal trial counts")
+    if len(origins) != len(targets):
+        raise ValueError("origins must align with feature trials")
+    if rest_trials_per_subject < minimum_rest_trials:
+        raise ValueError(
+            f"rest_trials_per_subject must be at least {minimum_rest_trials}"
+        )
+
+    normalized = np.empty_like(values)
+    evaluation_mask = np.ones(len(values), dtype=bool)
+    participant_records = []
+
+    for subject in sorted(int(value) for value in np.unique(subject_ids)):
+        subject_indices = np.flatnonzero(subject_ids == subject)
+        rest_indices = subject_indices[targets[subject_indices] == 0]
+        rest_indices = np.asarray(
+            sorted(rest_indices, key=lambda index: _origin_order_key(origins[index], int(index))),
+            dtype=int,
+        )
+        if len(rest_indices) < rest_trials_per_subject:
+            raise ValueError(
+                f"participant {subject} has {len(rest_indices)} REST trials; "
+                f"{rest_trials_per_subject} are required for baseline calibration"
+            )
+
+        calibration_indices = rest_indices[:rest_trials_per_subject]
+        adapter = RestBaselineAdapter(minimum_rest_trials=minimum_rest_trials)
+        adapter.fit(values[calibration_indices])
+        normalized[subject_indices] = adapter.transform(values[subject_indices])
+        evaluation_mask[calibration_indices] = False
+        participant_records.append(
+            {
+                "participant": subject,
+                "calibration_rest_trials": int(len(calibration_indices)),
+                "excluded_from_scoring": int(len(calibration_indices)),
+                **adapter.diagnostics(),
+            }
+        )
+
+    metadata = {
+        "method": "participant-specific robust REST median/MAD normalization",
+        "rest_trials_per_subject": rest_trials_per_subject,
+        "minimum_rest_trials": minimum_rest_trials,
+        "participants": participant_records,
+        "calibration_trials_excluded": int(np.sum(~evaluation_mask)),
+        "scored_trials": int(np.sum(evaluation_mask)),
+        "online_update_policy": (
+            "Update only from externally confirmed REST periods with independent signal-quality "
+            "approval. Freeze and request recalibration after extreme or persistent drift."
+        ),
+    }
+    return normalized, evaluation_mask, metadata
