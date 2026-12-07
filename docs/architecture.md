@@ -50,13 +50,15 @@ flowchart TD
 
 The Safety Intelligence Lab exports the same raw probability columns consumed by the ROS 2
 replay node. The replay node selects a held-out participant and publishes one recorded trial
-at a time. SafetyGate evaluates each message again against the current Gazebo lidar reading.
-The robot moves only in the simulation, and an explicit STOP is published when replay ends.
+at a time. An input SafetyGate checks confidence and uncertainty against the current simulated
+obstacle context. Accepted LEFT / RIGHT intent biases the event-driven spiking action selector
+toward an available safe arc or pivot. The adaptive body model then uses Gazebo odometry to
+update its motion gains, and a second motion-level SafetyGate checks sensor freshness and swept
+clearance before velocity is published. An explicit STOP is sent when replay ends.
 
-This is a separate input-and-simulation path. It does not currently feed EEG probabilities into
-the spiking action selector in the primary embodied controller. It demonstrates the recorded
-EEG-to-SafetyGate-to-Gazebo interface and gives the simulated robot independent obstacle context.
-See [the EEG-to-Gazebo guide](ros2_gazebo.md).
+This is an offline software-in-the-loop connection between recorded EEG, the neuromorphic
+motor-control model and the 3D Gazebo robot. It is not live EEG control or physical-robot
+validation. See [the EEG-to-Gazebo guide](ros2_gazebo.md).
 
 ## 3. Supplementary upper-limb research
 
