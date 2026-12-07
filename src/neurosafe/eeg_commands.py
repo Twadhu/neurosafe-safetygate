@@ -150,7 +150,8 @@ def load_multiscale_command_features(subjects, task: Task, data_dir: Path):
                 if left in channel_indices and right in channel_indices
             ]
 
-            samples = eeg.get_data()
+            raw_samples = eeg.get_data()
+            samples = np.nan_to_num(raw_samples, copy=True)
             filtered_bands = [
                 sosfiltfilt(
                     butter(4, band, btype="bandpass", fs=eeg.info["sfreq"], output="sos"),
@@ -181,7 +182,7 @@ def load_multiscale_command_features(subjects, task: Task, data_dir: Path):
                 labels.append(label)
                 groups.append(subject)
                 quality = assess_eeg_window_quality(
-                    samples[selected_indices, start:stop]
+                    raw_samples[selected_indices, start:stop]
                 )
                 origins.append(
                     {
