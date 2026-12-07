@@ -229,12 +229,9 @@ def normalize_subjects_with_rest_baseline(
             [
                 index
                 for index in rest_indices
-                if bool(
-                    origin_quality := (
-                        origins[int(index)].get("signal_quality_ok", True)
-                        if isinstance(origins[int(index)], Mapping)
-                        else True
-                    )
+                if (
+                    not isinstance(origins[int(index)], Mapping)
+                    or bool(origins[int(index)].get("signal_quality_ok", True))
                 )
             ],
             dtype=int,
