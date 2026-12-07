@@ -1,15 +1,13 @@
 """Live NeuroSafe cockpit for ROS 2 EEG, neuromorphic control and Gazebo telemetry."""
 
-from __future__ import annotations
-
 import math
-from typing import Any
+import typing
 
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from neurosafe.live_telemetry import TOPICS, RosTelemetryBridge, lidar_world_points
+import neurosafe.live_telemetry as live_telemetry
 
 
 st.set_page_config(
@@ -36,14 +34,14 @@ st.markdown(
 
 
 @st.cache_resource(show_spinner=False)
-def create_ros_bridge() -> RosTelemetryBridge | dict[str, str]:
+def create_ros_bridge() -> live_telemetry.RosTelemetryBridge | dict[str, str]:
     try:
-        return RosTelemetryBridge()
+        return live_telemetry.RosTelemetryBridge()
     except (ImportError, OSError, RuntimeError) as exc:
         return {"error": str(exc)}
 
 
-def _number(value: Any, default: float = 0.0) -> float:
+def _number(value: typing.Any, default: float = 0.0) -> float:
     try:
         result = float(value)
     except (TypeError, ValueError, OverflowError):
@@ -153,7 +151,7 @@ def _add_cylinder(
     )
 
 
-def build_robot_scene(snapshot: dict[str, Any]) -> go.Figure:
+def build_robot_scene(snapshot: dict[str, typing.Any]) -> go.Figure:
     """Render a lightweight 3D digital twin from the Gazebo world and live ROS telemetry."""
 
     figure = go.Figure()
@@ -236,7 +234,7 @@ def build_robot_scene(snapshot: dict[str, Any]) -> go.Figure:
             )
         )
 
-    scan_points = lidar_world_points(snapshot.get("scan"), pose)
+    scan_points = live_telemetry.lidar_world_points(snapshot.get("scan"), pose)
     if scan_points:
         figure.add_trace(
             go.Scatter3d(
@@ -280,7 +278,7 @@ def build_robot_scene(snapshot: dict[str, Any]) -> go.Figure:
     return figure
 
 
-def build_probability_figure(eeg: dict[str, Any] | None) -> go.Figure:
+def build_probability_figure(eeg: dict[str, typing.Any] | None) -> go.Figure:
     probabilities = dict((eeg or {}).get("probabilities", {}))
     if "REST" in probabilities and "STOP" not in probabilities:
         probabilities["STOP"] = probabilities.pop("REST")
@@ -307,7 +305,7 @@ def build_probability_figure(eeg: dict[str, Any] | None) -> go.Figure:
     return figure
 
 
-def build_eeg_history_figure(rows: list[dict[str, Any]]) -> go.Figure:
+def build_eeg_history_figure(rows: list[dict[str, typing.Any]]) -> go.Figure:
     figure = go.Figure()
     for key, label, color in (
         ("STOP", "REST / STOP", "#43c6a4"),
@@ -336,7 +334,7 @@ def build_eeg_history_figure(rows: list[dict[str, Any]]) -> go.Figure:
     return figure
 
 
-def build_adaptation_figure(rows: list[dict[str, Any]]) -> go.Figure:
+def build_adaptation_figure(rows: list[dict[str, typing.Any]]) -> go.Figure:
     figure = go.Figure()
     series = (
         ("body_forward_gain", "Learned forward gain", "#54c7a5"),
@@ -369,7 +367,7 @@ def build_adaptation_figure(rows: list[dict[str, Any]]) -> go.Figure:
     return figure
 
 
-def build_neural_figure(rows: list[dict[str, Any]]) -> go.Figure:
+def build_neural_figure(rows: list[dict[str, typing.Any]]) -> go.Figure:
     figure = go.Figure()
     for key, label, color in (
         ("spiking_events", "Encoded events", "#5da9f6"),
@@ -434,7 +432,7 @@ with st.sidebar:
     stale_after = st.slider("Stale-data threshold", 0.5, 5.0, 1.5, 0.25)
     st.divider()
     st.caption("ROS 2 topics")
-    for label, topic in TOPICS.items():
+    for label, topic in live_telemetry.TOPICS.items():
         st.code(f"{label}: {topic}", language=None)
     if st.button("Reconnect ROS 2", use_container_width=True):
         create_ros_bridge.clear()
@@ -628,7 +626,7 @@ def live_dashboard() -> None:
             topic_rows.append(
                 {
                     "Stream": label,
-                    "ROS topic": TOPICS[key],
+                    "ROS topic": live_telemetry.TOPICS[key],
                     "Age": _age_label(age),
                     "State": state,
                 }
