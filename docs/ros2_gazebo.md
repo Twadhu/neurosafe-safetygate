@@ -114,6 +114,10 @@ scan causes a fail-closed stop.
 
 Every valid near-field beam is projected into the world frame using the current robot pose and
 the front-lidar offset. The projection no longer samples only a sparse subset of the scan.
+The point-cloud inflation is derived from the 0.55 m wheel-to-wheel footprint in the
+Gazebo model, so the shared controller's smaller circular body approximation is expanded to
+cover the robot's circumscribed footprint before checking swept clearance.
+
 The /neurosafe/status message reports valid/total beam counts, sensor ages, EEG confidence and
 entropy, spiking events and spikes, and adaptive body-model updates. These are diagnostic
 telemetry values, not certified safety measurements.
