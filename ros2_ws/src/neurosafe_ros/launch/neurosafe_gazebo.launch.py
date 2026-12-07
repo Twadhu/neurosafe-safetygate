@@ -12,6 +12,7 @@ def generate_launch_description():
     predictions_csv = LaunchConfiguration("predictions_csv")
     held_out_subject = LaunchConfiguration("held_out_subject")
     config_path = LaunchConfiguration("config_path")
+    loop_replay = LaunchConfiguration("loop_replay")
 
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -45,6 +46,7 @@ def generate_launch_description():
                         "predictions_csv": predictions_csv,
                         "held_out_subject": held_out_subject,
                         "period_seconds": 0.4,
+                        "loop_replay": loop_replay,
                     }
                 ],
                 output="screen",
@@ -57,6 +59,7 @@ def generate_launch_description():
             DeclareLaunchArgument("predictions_csv"),
             DeclareLaunchArgument("held_out_subject", default_value="1"),
             DeclareLaunchArgument("config_path", default_value="config/default.json"),
+            DeclareLaunchArgument("loop_replay", default_value="false"),
             gazebo,
             bridge,
             safety_gate,
