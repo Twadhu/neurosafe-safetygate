@@ -1,8 +1,7 @@
 import csv
+from math import cos, pi, sin
 
 import pytest
-
-from math import cos, pi, sin
 
 from neurosafe.embodied.world import Pose
 from neurosafe.models import Command
