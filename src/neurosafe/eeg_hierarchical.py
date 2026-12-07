@@ -738,6 +738,13 @@ def run_hierarchical_benchmark(
             "rest_baseline_calibration": {
                 "method": baseline_metadata["method"],
                 "rest_trials_per_subject": rest_baseline_trials,
+                "online_adapter_defaults": {
+                    "learning_rate": 0.05,
+                    "maximum_step_scale": 0.25,
+                    "scale_floor": 0.05,
+                    "maximum_sample_drift": 8.0,
+                    "maximum_baseline_shift": 3.0,
+                },
                 "online_update_policy": (
                     "Update only from externally confirmed REST periods with independent signal "
                     "quality approval; freeze and request recalibration after extreme drift."
@@ -814,6 +821,13 @@ def run_hierarchical_benchmark(
         "bands_hz": MULTISCALE_BANDS_HZ,
         "temporal_windows": MULTISCALE_WINDOWS,
         "signal_quality": quality_summary,
+        "online_drift_adapter": {
+            "learning_rate": 0.05,
+            "maximum_step_scale": 0.25,
+            "scale_floor": 0.05,
+            "maximum_sample_drift": 8.0,
+            "maximum_baseline_shift": 3.0,
+        },
         "signal_quality_screen": {
             "method": "per-window peak-to-peak and flatline channel fraction",
             "maximum_peak_to_peak_uv": 250.0,
