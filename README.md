@@ -198,8 +198,28 @@ differences for jointly completed pairs. Learned weights cannot override an acce
 direction; confirmed HOLD cancels pending credit before learning.
 
 The [30-participant PhysioNet study workflow](.github/workflows/eeg-generalization-study.yml)
-runs a separate recorded EEG evaluation with five confirmed REST calibration trials per
-participant and disjoint participant roles. Both decoder policies HOLD on rejected windows,
+screens 30 requested participants for sufficient quality-approved REST and movement trials,
+records every exclusion, and compares calibrated versus uncalibrated decoders on identical
+scored trials of the eligible cohort with disjoint participant roles. Five REST trials per
+eligible participant are reserved from both arms. Both decoder policies HOLD on rejected windows,
 and exported research models fit only quality-approved trials. Results must be inspected
 from the completed Actions run; the workflow itself is not evidence of accuracy or live
 headset integration.
+
+
+### Cross-mission motor memory
+
+Run the independent simulator training and evaluation:
+
+```bash
+python -m neurosafe.embodied.memory
+```
+
+The training checkpoint carries only bounded body-model gains and skill weights across 20
+training missions, accepting updates only after goal completion without collisions or
+clearance-margin violations. Evaluation uses five different seeds and four conditions:
+cold start, body memory only, skill memory only, and combined memory. Each of the 100
+evaluation missions starts from a fresh controller and may adapt online; its results never
+modify the saved training checkpoint. This measures warm-start transfer in the same simulator,
+not generalization to unseen human participants or physical hardware. The JSON report is
+uploaded by CI. Motor memory is an experimental simulator feature, not yet a live ROS policy.
