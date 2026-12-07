@@ -180,7 +180,7 @@ def parse_eeg_prediction_payload(
     """Parse and validate one ROS EEG message before it reaches the safety policy."""
 
     if not isinstance(payload, dict):
-        raise ValueError("EEG prediction payload must be a JSON object")
+        raise TypeError("EEG prediction payload must be a JSON object")
     if not isfinite(now) or not isfinite(future_tolerance_s) or future_tolerance_s < 0:
         raise ValueError("EEG payload validation clock and tolerance must be finite")
 
