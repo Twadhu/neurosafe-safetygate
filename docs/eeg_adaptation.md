@@ -115,3 +115,20 @@ Each HOLD has a recorded reason, such as `movement_not_confirmed`,
 The offline benchmark currently has no independent per-trial signal-quality labels, so its
 quality input is marked as available by default. A live integration must provide a validated
 quality monitor. The robot-level SafetyGate remains an independent downstream veto.
+
+
+## Independent signal-quality screen
+
+Every recorded EEG window now receives a lightweight amplitude/flatline screen in MNE SI volts:
+
+- Flag a channel below 0.5 microvolts peak-to-peak as potentially flat.
+- Flag a channel above 250 microvolts peak-to-peak as potentially contaminated.
+- Reject the window when more than 25% of the selected channels are flagged.
+
+Poor-quality trials are excluded from fitting, model selection, threshold calibration and REST
+baseline calibration. They remain in the held-out test stream and must produce HOLD. The summary
+reports quality exclusions by participant and the trial export retains the quality fields.
+
+These are transparent engineering heuristics, not universal EEG standards. The screen does not
+detect every eye, muscle or line-noise artifact and does not replace a validated signal-quality
+pipeline or expert review. Its limits should be tuned and justified for the actual headset.
