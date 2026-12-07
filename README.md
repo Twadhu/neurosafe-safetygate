@@ -149,7 +149,7 @@ ruff check .
 python -m pytest --cov=neurosafe --cov-fail-under=85
 ```
 
-Run the expanded participant-disjoint EEG study (seven participants minimum, twenty recommended):
+Run the expanded participant-disjoint EEG study (eight participants minimum, twenty recommended):
 
 ```bash
 neurosafe benchmark-eeg-hierarchical --task steering --subjects 1-20
