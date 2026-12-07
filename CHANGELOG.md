@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Improve the live cockpit's ROS 2 sensor compatibility with sensor-data QoS and a dedicated
+  background executor; add predicted-versus-measured body-motion telemetry and charts, active
+  low-gain zone highlighting, and per-stream freshness diagnostics.
 - Added a visible Gazebo actuator-gain disturbance zone with separate forward/turn scales;
   the adaptive body model switches context and learns from odometry as the robot crosses it.
 - Validate ROS 2 EEG payloads, odometry quaternions and LiDAR scan quality before motion control;
