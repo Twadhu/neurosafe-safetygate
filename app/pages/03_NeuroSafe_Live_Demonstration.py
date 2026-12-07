@@ -7,7 +7,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-import neurosafe.live_telemetry as live_telemetry
+from neurosafe import live_telemetry
 
 
 st.set_page_config(
