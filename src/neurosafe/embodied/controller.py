@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field, replace
 from heapq import heappop, heappush
 from math import atan2, cos, exp, hypot, isfinite, pi, sin
@@ -22,6 +23,12 @@ from .world import (
 
 MODES = ("fixed", "adaptive-periodic", "adaptive-spiking")
 SKILLS = ("advance", "arc_left", "arc_right", "pivot_left", "pivot_right", "wait")
+BRAKE_EPISODE_MAX = 40
+BRAKE_EPISODE_MIN = 4  # braking ticks needed before a braking estimate is trusted
+BRAKE_MIN_SPEED_MPS = 0.12  # slower than this the pose noise swamps the speed slope
+BRAKE_DOUBT = 0.80  # only act if the measured limit is below this fraction of the belief
+BRAKE_SAFETY = 0.90  # adopt slightly less braking than measured
+MIN_STOP_TRAVEL_M = 0.02
 GOVERNOR_SCALES = (0.7, 0.45, 0.25)  # speed fractions tried when braking distance is too long
 STOP_TICKS_MAX = 30  # longest braking sweep checked when actuator dynamics are known
 SAFE_MARGIN = 0.27
@@ -228,6 +235,59 @@ class SpikeSelector:
         self.plasticity.clear_eligibility()
 
 
+class BrakeEstimator:
+    """One-sided online estimate of the braking limit from measured speed during hard braking.
+
+    The belief may only be lowered: believing the body brakes harder than it does is the
+    dangerous error, so a higher measurement never raises it.
+    """
+
+    def __init__(self, dynamics: Dynamics) -> None:
+        if dynamics.brake is None:
+            raise ValueError("a braking estimate needs a finite believed braking limit")
+        self.dynamics = dynamics
+        self.updates = 0
+        self._episode: deque[tuple[float, float]] = deque(maxlen=BRAKE_EPISODE_MAX)
+        self._pending = False
+        self._previous: Observation | None = None
+
+    def step(self, observation: Observation | None, velocity: Twist, command: Twist,
+             gain: float) -> Twist:
+        """Advance the believed velocity by one tick and learn from the measured motion."""
+
+        following = self.dynamics.slew(velocity, command)
+        previous, self._previous = self._previous, observation
+        measured = None
+        if previous is not None and observation is not None:
+            dt = observation.timestamp - previous.timestamp
+            if 0.01 <= dt <= DT * 1.25:
+                a, b = previous.pose, observation.pose
+                measured = ((b.x - a.x) * cos(a.heading) + (b.y - a.y) * sin(a.heading)) / dt
+        if self._pending and measured is not None:
+            self._episode.append((observation.timestamp, measured))
+        elif self._episode:
+            self._finish(gain)
+        # Hard braking this tick: the believed velocity is falling at the full braking limit.
+        drop = velocity.forward - following.forward
+        self._pending = drop > 0 and drop >= 0.95 * self.dynamics.brake * DT
+        return following
+
+    def _finish(self, gain: float) -> None:
+        samples = list(self._episode)
+        self._episode.clear()
+        if len(samples) < BRAKE_EPISODE_MIN or samples[0][1] < BRAKE_MIN_SPEED_MPS:
+            return
+        n = len(samples)
+        mean_t = sum(t for t, _ in samples) / n
+        mean_v = sum(v for _, v in samples) / n
+        spread = sum((t - mean_t) ** 2 for t, _ in samples)
+        slope = sum((t - mean_t) * (v - mean_v) for t, v in samples) / spread
+        measured = -slope / max(gain, 0.3)  # command units, like Dynamics.brake
+        if measured < BRAKE_DOUBT * self.dynamics.brake:
+            self.dynamics = replace(self.dynamics, brake=max(BRAKE_SAFETY * measured, 0.05))
+            self.updates += 1
+
+
 @dataclass(frozen=True)
 class Action:
     skill: str
@@ -293,6 +353,8 @@ class MotorController:
         dynamics: Dynamics | None = None,
         braking_gain_floor: float = 1.0,
         sight_m: float | None = None,
+        stop_margin_m: float = 0.0,
+        learn_braking: bool = False,
     ) -> None:
         if mode not in MODES:
             raise ValueError(f"Unknown mode: {mode}")
@@ -316,6 +378,19 @@ class MotorController:
         if sight_m is not None and not (isfinite(sight_m) and sight_m > 0):
             raise ValueError("sight_m must be positive and finite or None")
         self.sight_m = sight_m
+        # Distance to keep free after stopping. The safety gate hard-stops inside SAFE_MARGIN and
+        # the planner needs BUFFER_MARGIN to route, so stopping inside the margin is a dead end.
+        if not (isfinite(stop_margin_m) and stop_margin_m >= 0):
+            raise ValueError("stop_margin_m must be non-negative and finite")
+        self.stop_margin_m = stop_margin_m
+        # One-sided online braking estimate: the believed braking limit may only be lowered,
+        # because believing the body brakes harder than it does is the dangerous error.
+        if not isinstance(learn_braking, bool):
+            raise TypeError("learn_braking must be a boolean")
+        self.learn_braking = learn_braking
+        self._estimator = (
+            BrakeEstimator(dynamics) if learn_braking and dynamics is not None else None
+        )
         self._velocity = Twist()
         self._issued = Twist()
         # When enabled, clearance sweeps use the motion the body model predicts the floor will
@@ -456,7 +531,13 @@ class MotorController:
         )
         self._issued = action.motion
         if self.dynamics is not None:
-            self._velocity = self.dynamics.slew(self._velocity, action.motion)
+            if self._estimator is not None:
+                self._velocity = self._estimator.step(
+                    observation, self._velocity, action.motion, self.model.forward
+                )
+                self.dynamics = self._estimator.dynamics
+            else:
+                self._velocity = self.dynamics.slew(self._velocity, action.motion)
             self._applied = self._velocity  # what the body actually followed this tick
         return action
 
@@ -466,7 +547,8 @@ class MotorController:
         if self.dynamics is None or self.dynamics.brake is None or self.sight_m is None:
             return None
         gain = max(self.model.forward, self.braking_gain_floor)
-        return (2 * self.dynamics.brake * self.sight_m) ** 0.5 / gain
+        travel = max(self.sight_m - self.stop_margin_m, MIN_STOP_TRAVEL_M)
+        return (2 * self.dynamics.brake * travel) ** 0.5 / gain
 
     def _limit_command(self, action: Action) -> Action:
         cap = self.speed_cap()

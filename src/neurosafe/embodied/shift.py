@@ -21,7 +21,7 @@ from statistics import mean
 from ..models import Decision
 from ..robot_simulator import CircleObstacle
 from .context import ContextLibrary, PredictiveMotorController, predict_pose
-from .controller import SAFE_MARGIN, MotorController
+from .controller import SAFE_MARGIN, BrakeEstimator, MotorController
 from .world import (
     DESTINATION,
     DT,
@@ -64,6 +64,8 @@ INERTIA_ARMS = ("fixed", "adaptive-spiking", "contextual")
 SIGHT_M = 0.43
 BRAKING_GAIN_FLOOR = 1.30  # stale low-gain models must not hide a faster real body (ice is ~1.3)
 BRAKE_MISMATCH = 2.0  # "mismatched" controllers believe they can brake this much harder
+INERTIA_SEEDS = tuple(range(3000, 3020))  # held out from every tuning step of phase 2b/2c
+BELIEFS = ("naive", "aware", "mismatched", "aware-margin", "mismatched-calibrated")
 
 
 @dataclass(frozen=True)
@@ -190,7 +192,8 @@ class ShiftMission:
                  dynamics: Dynamics | None = None, **braking) -> None:
         """``dynamics`` is what the controller believes about its actuators; the world's true
         inertia comes from the scenario. None means the controller assumes an instant body.
-        ``braking`` options (``braking_gain_floor``, ``sight_m``) go to the controller."""
+        ``braking`` options (``braking_gain_floor``, ``sight_m``, ``stop_margin_m``,
+        ``learn_braking``) go to the controller."""
 
         if arm not in ARMS:
             raise ValueError(f"unknown arm: {arm}")
@@ -421,6 +424,24 @@ def stall_trial(seeds: tuple[int, ...] = FINAL_SEEDS) -> dict:
     return {"scenario": "zero-traction patch from x = 2 m", "aggregate": summary, "runs": rows}
 
 
+def calibrate_braking(truth: Dynamics, believed: Dynamics) -> Dynamics:
+    """Start-up brake test in free space: speed up, then stop, and learn from the measured stop.
+
+    Returns the (possibly lowered) believed dynamics. Missions cannot teach this safely, because
+    the first hard stop is usually an emergency.
+    """
+
+    world = ShiftWorld(ShiftScenario("calibration", (Patch(0.0, 99.0, 1.0, 1.0, "flat"),),
+                                     dynamics=truth), 0)
+    estimator = BrakeEstimator(believed)
+    velocity = Twist()
+    for tick in range(60):
+        command = Twist(0.35, 0.0) if tick < 20 else Twist()
+        velocity = estimator.step(world.observe((), False), velocity, command, 1.0)
+        world.advance(command, ())
+    return estimator.dynamics
+
+
 def _inertia_summ(rows: list[dict]) -> dict:
     done = [r for r in rows if r["reached_goal"]]
     clearances = [r["min_clearance_m"] for r in rows if r["min_clearance_m"] is not None]
@@ -437,7 +458,7 @@ def _inertia_summ(rows: list[dict]) -> dict:
     }
 
 
-def inertia_study(seeds: tuple[int, ...] = FINAL_SEEDS,
+def inertia_study(seeds: tuple[int, ...] = INERTIA_SEEDS,
                   profiles: dict[str, Dynamics] | None = None,
                   families: tuple[str, ...] = INERTIA_FAMILIES,
                   arms: tuple[str, ...] = INERTIA_ARMS) -> dict:
@@ -446,6 +467,8 @@ def inertia_study(seeds: tuple[int, ...] = FINAL_SEEDS,
     ``naive``      believes the body responds instantly (phase-1/2 assumption)
     ``aware``      knows the true actuator limits, brakes with a gain floor and a sight cap
     ``mismatched`` aware, but believes it can brake BRAKE_MISMATCH times harder than it can
+    ``aware-margin`` aware, and keeps the safety margin free after stopping (no dead-end halts)
+    ``mismatched-calibrated`` mismatched, but runs a start-up brake test and keeps learning
     """
 
     if not seeds or len(set(seeds)) != len(seeds):
@@ -453,13 +476,16 @@ def inertia_study(seeds: tuple[int, ...] = FINAL_SEEDS,
     profiles = INERTIA_PROFILES if profiles is None else profiles
     rows = []
     for name, truth in profiles.items():
+        aware = {"braking_gain_floor": BRAKING_GAIN_FLOOR, "sight_m": SIGHT_M}
+        harder = Dynamics(truth.accel, None if truth.brake is None else truth.brake * BRAKE_MISMATCH,
+                          truth.turn)
         beliefs = {
             "naive": (None, {}),
-            "aware": (truth, {"braking_gain_floor": BRAKING_GAIN_FLOOR, "sight_m": SIGHT_M}),
-            "mismatched": (
-                Dynamics(truth.accel, None if truth.brake is None else truth.brake * BRAKE_MISMATCH,
-                         truth.turn),
-                {"braking_gain_floor": BRAKING_GAIN_FLOOR, "sight_m": SIGHT_M}),
+            "aware": (truth, aware),
+            "mismatched": (harder, aware),
+            "aware-margin": (truth, {**aware, "stop_margin_m": SAFE_MARGIN}),
+            "mismatched-calibrated": (calibrate_braking(truth, harder),
+                                      {**aware, "learn_braking": True}),
         }
         for family in families:
             for seed in seeds:
@@ -472,7 +498,7 @@ def inertia_study(seeds: tuple[int, ...] = FINAL_SEEDS,
     summary = {
         name: {belief: {arm: _inertia_summ([r for r in rows if r["profile"] == name
                                             and r["controller"] == belief and r["arm"] == arm])
-                        for arm in arms} for belief in ("naive", "aware", "mismatched")}
+                        for arm in arms} for belief in BELIEFS}
         for name in profiles
     }
     return {

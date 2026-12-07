@@ -13,6 +13,9 @@
   a hidden "popup" hazard, a braking-aware clearance check, a stopping-distance speed governor, an
   optional sight-distance speed cap, and `inertia_study`. Controllers stay inertia-unaware by
   default, so earlier results are unchanged. See `reports/phase2b_inertia_stress_2026-12-08.md`.
+- Add margin-keeping stops (`stop_margin_m`), a one-sided online `BrakeEstimator` and a start-up
+  `calibrate_braking` test; the inertia study now runs five controller beliefs on held-out seeds
+  3000-3019. See `reports/phase2c_braking_margin_2026-12-08.md`.
 
 - Restrict learned motor selection to the authorized external intent; credit only the winning spiking neuron, and clear pending credit on confirmed HOLD and body-context transitions.
 - Apply the independent EEG quality veto to both benchmark policies and exclude rejected trials from final research-model fitting.

@@ -2,12 +2,14 @@ from dataclasses import replace
 
 import pytest
 
-from neurosafe.embodied.controller import MotorController
+from neurosafe.embodied.controller import BrakeEstimator, MotorController
 from neurosafe.embodied.shift import (
+    BELIEFS,
     BRAKING_GAIN_FLOOR,
     INERTIA_PROFILES,
     SIGHT_M,
     ShiftMission,
+    calibrate_braking,
     inertia_study,
     make_scenario,
 )
@@ -85,8 +87,48 @@ def test_popup_hazard_is_hidden_until_close_and_recorded():
 def test_inertia_study_structure_and_input_validation():
     report = inertia_study((1000,), {"heavy": HEAVY}, ("popup",), ("adaptive-spiking",))
     aggregate = report["aggregate"]["heavy"]
-    assert set(aggregate) == {"naive", "aware", "mismatched"}
+    assert set(aggregate) == set(BELIEFS)
     assert aggregate["aware"]["adaptive-spiking"]["collided_missions"] == 0
     assert aggregate["naive"]["adaptive-spiking"]["missions"] == 1
     with pytest.raises(ValueError):
         inertia_study((1, 1))
+
+
+def test_margin_aware_cap_is_slower_and_options_are_validated():
+    plain = MotorController("fixed", dynamics=HEAVY, sight_m=SIGHT_M)
+    margin = MotorController("fixed", dynamics=HEAVY, sight_m=SIGHT_M, stop_margin_m=0.27)
+    assert margin.speed_cap() == pytest.approx((2 * HEAVY.brake * (SIGHT_M - 0.27)) ** 0.5)
+    assert margin.speed_cap() < plain.speed_cap()
+    with pytest.raises(ValueError):
+        MotorController("fixed", stop_margin_m=-0.1)
+    with pytest.raises(TypeError):
+        MotorController("fixed", dynamics=HEAVY, learn_braking="yes")
+
+
+def test_margin_aware_controller_never_stops_inside_the_margin_on_popup_hazards():
+    for seed in (1000, 1001, 1005):
+        row = run("popup", seed, "adaptive-spiking", HEAVY, HEAVY, **AWARE, stop_margin_m=0.27)
+        assert row["collisions"] == 0 and row["margin_violations"] == 0
+        assert row["reached_goal"]
+
+
+def test_brake_estimator_only_lowers_the_belief():
+    with pytest.raises(ValueError):
+        BrakeEstimator(Dynamics())
+    sluggish = INERTIA_PROFILES["sluggish"]
+    believed = Dynamics(sluggish.accel, sluggish.brake * 2, sluggish.turn)
+    learned = calibrate_braking(sluggish, believed)
+    assert sluggish.brake * 0.6 < learned.brake < sluggish.brake * 1.05
+    # a correct belief is left alone, and a pessimistic belief is never raised
+    assert calibrate_braking(sluggish, sluggish).brake == sluggish.brake
+    cautious = Dynamics(sluggish.accel, sluggish.brake / 2, sluggish.turn)
+    assert calibrate_braking(sluggish, cautious).brake == cautious.brake
+
+
+def test_calibrated_controller_survives_a_wrong_braking_belief():
+    truth = INERTIA_PROFILES["sluggish"]
+    wrong = Dynamics(truth.accel, truth.brake * 2, truth.turn)
+    belief = calibrate_braking(truth, wrong)
+    for seed in (1000, 1001):
+        row = run("popup", seed, "adaptive-spiking", truth, belief, **AWARE, learn_braking=True)
+        assert row["collisions"] == 0
