@@ -646,7 +646,7 @@ def build_neural_network_figure(activity: dict[str, typing.Any]) -> go.Figure:
     selected = str(activity.get("selected_neuron", "wait"))
     gated_intent = str(activity.get("gated_intent", "WAITING")).upper()
     gate_decision = str(activity.get("eeg_gate_decision", "SAFE_STOP")).upper()
-    gate_open = gate_decision != "SAFE_STOP"
+    gate_open = gate_decision in {"EXECUTE", "RESTRICT"}
     input_positions = {"STOP": (0.0, 1.2), "LEFT": (0.0, 0.0), "RIGHT": (0.0, -1.2)}
     motor_positions = {
         "wait": (2.5, 1.8),
