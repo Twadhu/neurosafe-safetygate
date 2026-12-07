@@ -32,7 +32,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: embodied-motor-memory
-          path: artifacts/embodied_motor_memory.json
+          path: |
+            artifacts/embodied_motor_memory.json
+            artifacts/embodied_validated_memory.json
           if-no-files-found: error
       - run: python -m compileall -q src app ros2_ws/src/neurosafe_ros
       - run: python -c "import xml.etree.ElementTree as ET; ET.parse('ros2_ws/src/neurosafe_ros/package.xml'); ET.parse('ros2_ws/src/neurosafe_ros/worlds/neurosafe_world.sdf')"
