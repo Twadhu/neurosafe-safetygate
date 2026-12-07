@@ -130,6 +130,28 @@ def lidar_point_inflation_for_footprint(
     return max(0.0, circumscribed_radius - controller_radius_m)
 
 
+def actuation_gain_region(
+    x: float,
+    start_x: float,
+    end_x: float,
+    forward_scale: float,
+    turn_scale: float,
+) -> tuple[str, float, float]:
+    """Return the actuator context and gains for the visible Gazebo disturbance zone."""
+
+    values = (x, start_x, end_x, forward_scale, turn_scale)
+    if not all(isfinite(value) for value in values):
+        raise ValueError("Actuation region values must be finite")
+    if start_x >= end_x:
+        raise ValueError("Actuation region start must be less than its end")
+    if not 0 < forward_scale <= 1 or not 0 < turn_scale <= 1:
+        raise ValueError("Actuation gain scales must be in (0, 1]")
+
+    if start_x <= x < end_x:
+        return "low_gain", forward_scale, turn_scale
+    return "base", 1.0, 1.0
+
+
 def project_lidar_obstacles(
     frame: LidarFrame,
     pose: Pose,
