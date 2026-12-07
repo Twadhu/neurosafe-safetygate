@@ -290,3 +290,15 @@ margin entry. It cannot model surface-dependent braking, changing payloads, sens
 wheel slip, or physical hardware.
 
 See [the phase-2c braking report](reports/phase2c_braking_margin_2026-12-08.md).
+
+## Phase 2d: recovery manoeuvre inside the safety margin
+
+A body with inertia can stop inside the safety margin after a late hazard, where the gate vetoes
+every motion. Phase 2d adds an opt-in `SafetyGateConfig(recovery_enabled=True)` path (off by
+default) that accepts only a slow move that never gets closer to the obstacle and ends farther, and
+a controller option `recovery=True` that brakes, retreats and hands control back. Emergency stop,
+communication loss, stale commands, blocked directions and confidence checks still apply. On fresh
+simulator seeds every mission that would otherwise have idled inside the margin finished, with no
+collisions. Simulator only; one circular obstacle in an open arena.
+
+See [the phase-2d recovery report](reports/phase2d_recovery_margin_2026-12-08.md).

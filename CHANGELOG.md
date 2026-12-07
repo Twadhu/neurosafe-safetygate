@@ -17,6 +17,12 @@
   `calibrate_braking` test; the inertia study now runs five controller beliefs on held-out seeds
   3000-3019. See `reports/phase2c_braking_margin_2026-12-08.md`.
 
+- Add a bounded recovery manoeuvre inside the safety margin (phase 2d). `SafetyGate` gets an opt-in
+  `recovery_enabled` path (off by default) that lifts the obstacle hard stop only for a slow move
+  that never gets closer and ends farther; `MotorController(recovery=True)` brakes, retreats and hands
+  control back at 0.43 m; `recovery_study` runs it on fresh seeds 5000-5019. A NaN obstacle distance is
+  now a hard stop. See `reports/phase2d_recovery_margin_2026-12-08.md`.
+
 - Restrict learned motor selection to the authorized external intent; credit only the winning spiking neuron, and clear pending credit on confirmed HOLD and body-context transitions.
 - Apply the independent EEG quality veto to both benchmark policies and exclude rejected trials from final research-model fitting.
 - Expand paired simulator CI to 100 missions and add aggregate and per-scene safety/completion metrics; add a 30-participant recorded PhysioNet study workflow.

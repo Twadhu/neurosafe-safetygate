@@ -40,12 +40,29 @@ class Prediction:
 
 
 @dataclass(frozen=True)
+class Recovery:
+    """A manoeuvre that tries to leave a safety margin the robot is already inside.
+
+    ``start_distance_m`` is the clearance at the current pose and ``end_distance_m`` the clearance
+    the manoeuvre is predicted to reach. ``speed_mps`` and ``turn_rate_rps`` are the largest
+    linear and angular speeds it commands. ``context.obstacle_distance_m`` must still hold the
+    smallest clearance along the whole manoeuvre, braking path included.
+    """
+
+    start_distance_m: float
+    end_distance_m: float
+    speed_mps: float
+    turn_rate_rps: float = 0.0
+
+
+@dataclass(frozen=True)
 class RobotContext:
     obstacle_distance_m: float | None = None
     emergency_stop: bool = False
     communication_ok: bool = True
     now: float = field(default_factory=time)
     blocked_commands: tuple[Command, ...] = ()
+    recovery: Recovery | None = None
 
 
 @dataclass(frozen=True)

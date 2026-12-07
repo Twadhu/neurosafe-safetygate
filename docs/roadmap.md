@@ -14,8 +14,9 @@
   error, stall detection and a hidden-context shift benchmark; see the 2026-12-08 report.
 - Delivered (phase 2b, simulator): actuator inertia and braking dynamics with a hidden-hazard
   stress test; see the 2026-12-08 phase 2b and 2c reports (margin-keeping stops, braking
-  calibration). Open: surface-dependent braking, sensor latency, and a recovery manoeuvre inside
-  the safety margin, which needs an explicit safety-gate decision.
+  calibration). Delivered (phase 2d, simulator): an opt-in, tested recovery manoeuvre inside the
+  safety margin (gate path off by default). Open: surface-dependent braking, sensor latency,
+  corridors and multiple obstacles for the recovery, and a platform that cannot reverse.
 - Next validation: add layouts and sensor-noise regimes beyond the seeded demonstration, and
   measure selector activity against total CPU time and control latency.
 

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
-from math import log
+from dataclasses import dataclass, replace
+from math import isfinite, isnan, log
 from pathlib import Path
 
 from .models import Command, Decision, Prediction, RobotContext, SafetyResult
@@ -17,6 +17,14 @@ class SafetyGateConfig:
     minimum_obstacle_distance_m: float = 0.35
     restricted_speed_scale: float = 0.35
     normal_speed_mps: float = 0.50
+    # Recovery manoeuvre (off by default, so the hard stop below is unchanged unless enabled).
+    # Inside the margin a robot can otherwise never move again. When enabled, the gate accepts one
+    # narrow exception: a slow motion that never gets closer to the obstacle and ends farther.
+    recovery_enabled: bool = False
+    recovery_floor_m: float = 0.05
+    recovery_max_speed_mps: float = 0.12
+    recovery_max_turn_rps: float = 0.20
+    recovery_min_gain_m: float = 0.02
 
     @classmethod
     def from_json(cls, path: str | Path) -> SafetyGateConfig:
@@ -34,6 +42,17 @@ class SafetyGateConfig:
             raise ValueError("command_timeout_ms must be positive")
         if self.minimum_obstacle_distance_m < 0:
             raise ValueError("minimum_obstacle_distance_m cannot be negative")
+        for name in ("recovery_floor_m", "recovery_max_speed_mps", "recovery_max_turn_rps",
+                     "recovery_min_gain_m"):
+            value = getattr(self, name)
+            if not isfinite(value) or value < 0:
+                raise ValueError(f"{name} must be finite and non-negative")
+        if self.recovery_enabled and (
+            self.recovery_max_speed_mps == 0 or self.recovery_min_gain_m == 0
+        ):
+            raise ValueError("an enabled recovery needs a positive speed limit and minimum gain")
+        if self.recovery_enabled and self.recovery_floor_m >= self.minimum_obstacle_distance_m:
+            raise ValueError("recovery_floor_m must be below minimum_obstacle_distance_m")
 
 
 def normalized_entropy(probabilities: dict[Command, float]) -> float:
@@ -59,6 +78,7 @@ class SafetyGate:
     def evaluate(self, prediction: Prediction, context: RobotContext) -> SafetyResult:
         entropy = normalized_entropy(prediction.probabilities) if prediction.valid else 1.0
         hard_stop_reasons: list[str] = []
+        recovery_granted = False
 
         if context.emergency_stop:
             hard_stop_reasons.append("emergency_stop_active")
@@ -71,9 +91,19 @@ class SafetyGate:
         if (
             prediction.command != Command.STOP
             and context.obstacle_distance_m is not None
+            and isnan(context.obstacle_distance_m)
+        ):
+            # NaN compares false with every threshold, so it used to read as "no obstacle".
+            hard_stop_reasons.append("invalid_obstacle_distance")
+        elif (
+            prediction.command != Command.STOP
+            and context.obstacle_distance_m is not None
             and context.obstacle_distance_m < self.config.minimum_obstacle_distance_m
         ):
-            hard_stop_reasons.append("obstacle_too_close")
+            if self._recovery_allowed(context):
+                recovery_granted = True
+            else:
+                hard_stop_reasons.append("obstacle_too_close")
         if (
             prediction.command != Command.STOP
             and prediction.command in context.blocked_commands
@@ -101,7 +131,7 @@ class SafetyGate:
             )
 
         if prediction.confidence >= self.config.execute_threshold:
-            return self._result(
+            accepted = self._result(
                 prediction,
                 Decision.EXECUTE,
                 prediction.command,
@@ -109,9 +139,10 @@ class SafetyGate:
                 entropy,
                 ["confidence_accepted"],
             )
+            return self._as_recovery(accepted) if recovery_granted else accepted
 
         if prediction.confidence >= self.config.restrict_threshold:
-            return self._result(
+            accepted = self._result(
                 prediction,
                 Decision.RESTRICT,
                 prediction.command,
@@ -119,6 +150,7 @@ class SafetyGate:
                 entropy,
                 ["moderate_confidence"],
             )
+            return self._as_recovery(accepted) if recovery_granted else accepted
 
         return self._result(
             prediction,
@@ -127,6 +159,36 @@ class SafetyGate:
             0.0,
             entropy,
             ["confidence_too_low"],
+        )
+
+    def _as_recovery(self, accepted: SafetyResult) -> SafetyResult:
+        """A recovery manoeuvre is always a restricted-speed move, never a full-speed one."""
+
+        return replace(
+            accepted,
+            decision=Decision.RESTRICT,
+            speed_scale=min(accepted.speed_scale, self.config.restricted_speed_scale),
+            reasons=(*accepted.reasons, "recovery_manoeuvre"),
+        )
+
+    def _recovery_allowed(self, context: RobotContext) -> bool:
+        """True only for a slow manoeuvre that leaves the margin without getting closer first."""
+
+        config, recovery = self.config, context.recovery
+        if not config.recovery_enabled or recovery is None:
+            return False
+        values = (recovery.start_distance_m, recovery.end_distance_m, recovery.speed_mps,
+                  recovery.turn_rate_rps, context.obstacle_distance_m)
+        if not all(value is not None and isfinite(value) for value in values):
+            return False
+        swept = context.obstacle_distance_m
+        return (
+            config.recovery_floor_m <= recovery.start_distance_m < config.minimum_obstacle_distance_m
+            and swept is not None
+            and swept >= recovery.start_distance_m - 1e-9  # never closer than it is now
+            and recovery.end_distance_m >= recovery.start_distance_m + config.recovery_min_gain_m
+            and abs(recovery.speed_mps) <= config.recovery_max_speed_mps
+            and abs(recovery.turn_rate_rps) <= config.recovery_max_turn_rps
         )
 
     @staticmethod

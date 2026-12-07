@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 from heapq import heappop, heappush
 from math import atan2, cos, exp, hypot, isfinite, pi, sin
 
-from ..models import Command, Decision, Prediction, RobotContext
+from ..models import Command, Decision, Prediction, Recovery, RobotContext
 from ..safety_gate import SafetyGate, SafetyGateConfig
 from .plasticity import RewardModulatedPlasticity
 from .world import (
@@ -33,6 +33,12 @@ GOVERNOR_SCALES = (0.7, 0.45, 0.25)  # speed fractions tried when braking distan
 STOP_TICKS_MAX = 30  # longest braking sweep checked when actuator dynamics are known
 SAFE_MARGIN = 0.27
 BUFFER_MARGIN = 0.41
+# Recovery manoeuvre (phase 2d): a slow, gate-checked retreat out of the safety margin.
+RECOVERY_SPEED_MPS = 0.08  # x1.3 braking gain floor stays under the gate cap of 0.12
+RECOVERY_TURN_RPS = 0.12
+RECOVERY_RELEASE_M = BUFFER_MARGIN + 0.02  # hand control back once the planner can route again
+RECOVERY_STILL_MPS = 0.10  # brake first when moving faster than a recovery may move
+RECOVERY_STILL_RPS = 0.15
 FRESHNESS_S = 0.31
 HORIZON_S = 0.65
 MARKERS = ((1.55, 0.9), (3.7, 0.9), (1.55, -0.9), (3.7, -0.9))
@@ -355,6 +361,7 @@ class MotorController:
         sight_m: float | None = None,
         stop_margin_m: float = 0.0,
         learn_braking: bool = False,
+        recovery: bool = False,
     ) -> None:
         if mode not in MODES:
             raise ValueError(f"Unknown mode: {mode}")
@@ -400,9 +407,15 @@ class MotorController:
         self.models = {"base": BodyModel()}
         self.zone = "base"
         self.network = SpikeSelector(plasticity_enabled=plasticity_enabled)
-        self.gate = SafetyGate(
-            gate_config or SafetyGateConfig(minimum_obstacle_distance_m=SAFE_MARGIN)
-        )
+        if not isinstance(recovery, bool):
+            raise TypeError("recovery must be a boolean")
+        # Opt-in: lets the safety gate accept a slow retreat while the body is inside the margin.
+        self.recovery = recovery
+        self._recovering = False
+        config = gate_config or SafetyGateConfig(minimum_obstacle_distance_m=SAFE_MARGIN)
+        if recovery:
+            config = replace(config, recovery_enabled=True)
+        self.gate = SafetyGate(config)
         self.route: tuple[Point, ...] = ()
         self._map: tuple = ()
         self._destination: Point | None = None
@@ -441,6 +454,70 @@ class MotorController:
                 break
             velocity = self.dynamics.slew(velocity, Twist())
         return clearance
+
+    def recovery_context(self, pose, motion: Twist, obstacles) -> Recovery | None:
+        """Describe ``motion`` as a retreat: clearance now, clearance after the lookahead, speeds.
+
+        Only built while the body is inside, or just outside, the margin (before hand-back). The roll-out follows the same inertia and
+        gain assumptions as ``clearance_for``, so a heavy body does not look like it retreats
+        faster than it can.
+        """
+
+        if not obstacles:
+            return None
+        start = segment_clearance(pose.point, pose.point, obstacles)
+        if not start < RECOVERY_RELEASE_M:
+            return None
+        gain_f, gain_t = (self.model.forward, self.model.turn) if self.predictive_clearance \
+            else (1.0, 1.0)
+        gain_f = max(gain_f, self.braking_gain_floor)
+        velocity = self._velocity if self.dynamics is not None else Twist()
+        for _ in range(max(1, round(HORIZON_S / DT))):
+            velocity = motion if self.dynamics is None else self.dynamics.slew(velocity, motion)
+            pose = pose.advance(Twist(velocity.forward * gain_f, velocity.turn * gain_t), DT)
+        end = segment_clearance(pose.point, pose.point, obstacles)
+        return Recovery(start, end, abs(motion.forward) * gain_f, abs(motion.turn) * gain_t)
+
+    def _recover(
+        self, observation: Observation, standby: Action, now: float, *, unroutable: bool = False
+    ) -> Action | None:
+        """Leave the margin slowly; None when the normal planner should act.
+
+        ``unroutable`` also starts a retreat from the band between the safety margin and the
+        planner's buffer, where the planner finds no route although the gate would allow motion.
+        """
+
+        pose, obstacles = observation.pose, observation.obstacles
+        start = segment_clearance(pose.point, pose.point, obstacles)
+        if self._recovering and start >= RECOVERY_RELEASE_M:
+            self._recovering = False
+            self.route = ()
+            return None
+        trigger = RECOVERY_RELEASE_M if unroutable else SAFE_MARGIN
+        if not self._recovering and not start < trigger:
+            return None
+        self._recovering = True
+        velocity = self._velocity if self.dynamics is not None else Twist()
+        if abs(velocity.forward) > RECOVERY_STILL_MPS or abs(velocity.turn) > RECOVERY_STILL_RPS:
+            return self._remember(
+                observation, Action("recover", Twist(), Decision.EXECUTE, "recovery: braking first")
+            )
+        options = []
+        for forward in (-RECOVERY_SPEED_MPS, RECOVERY_SPEED_MPS):
+            for turn in (0.0, RECOVERY_TURN_RPS, -RECOVERY_TURN_RPS):
+                context = self.recovery_context(pose, Twist(forward, turn), obstacles)
+                if context is not None:
+                    options.append((context.end_distance_m, forward, turn))
+        for _, forward, turn in sorted(options, reverse=True):
+            proposal = Action("recover", Twist(forward, turn), Decision.EXECUTE,
+                              "recovery: retreating from the obstacle")
+            guarded = self.guard(observation, now, proposal)
+            if guarded.decision != Decision.SAFE_STOP:
+                return self._remember(observation, guarded)
+        return self._remember(
+            observation, replace(standby, decision=Decision.SAFE_STOP,
+                                 reason="no safe recovery manoeuvre")
+        )
 
     def physical_motion(self, motion: Twist) -> Twist:
         """Motion used for clearance sweeps: predicted physical motion when enabled."""
@@ -489,6 +566,10 @@ class MotorController:
                 emergency_stop=observation is not None and observation.emergency_stop,
                 communication_ok=fresh,
                 now=now,
+                recovery=(
+                    self.recovery_context(observation.pose, decision.motion, observation.obstacles)
+                    if self.recovery and fresh and moving and valid_motion else None
+                ),
             ),
         )
         if result.decision == Decision.SAFE_STOP:
@@ -499,7 +580,7 @@ class MotorController:
                 reason=", ".join(result.reasons),
                 clearance_m=clearance,
             )
-        if clearance is not None and clearance < BUFFER_MARGIN:
+        if clearance is not None and clearance < BUFFER_MARGIN and decision.skill != "recover":
             return replace(
                 decision,
                 motion=decision.motion.scaled(self.gate.config.restricted_speed_scale),
@@ -624,6 +705,10 @@ class MotorController:
         pose = observation.pose
         if hypot(goal[0] - pose.x, goal[1] - pose.y) <= 0.14:
             return self._remember(observation, replace(standby, reason="destination reached"))
+        if self.recovery:
+            recovered = self._recover(observation, standby, now)
+            if recovered is not None:
+                return recovered
         if observation.obstacles != self._map or self._destination != goal or not self.route:
             self.route = plan_route(observation, goal)
             self._map = observation.obstacles
@@ -634,6 +719,10 @@ class MotorController:
         ):
             self.route = self.route[1:]
         if not self.route:
+            if self.recovery:
+                recovered = self._recover(observation, standby, now, unroutable=True)
+                if recovered is not None:
+                    return recovered
             self.network.reset()
             return self._remember(
                 observation, replace(standby, decision=Decision.SAFE_STOP, reason="no clear route")

@@ -64,6 +64,7 @@ INERTIA_ARMS = ("fixed", "adaptive-spiking", "contextual")
 SIGHT_M = 0.43
 BRAKING_GAIN_FLOOR = 1.30  # stale low-gain models must not hide a faster real body (ice is ~1.3)
 BRAKE_MISMATCH = 2.0  # "mismatched" controllers believe they can brake this much harder
+RECOVERY_SEEDS = tuple(range(5000, 5020))  # fresh: 4000-4019 was a first pass, used to diagnose
 INERTIA_SEEDS = tuple(range(3000, 3020))  # held out from every tuning step of phase 2b/2c
 BELIEFS = ("naive", "aware", "mismatched", "aware-margin", "mismatched-calibrated")
 
@@ -213,6 +214,11 @@ class ShiftMission:
         self.goal = DESTINATION
         self.finished = False
         self.margin_violations = 0
+        self.margin_exits = 0
+        self.margin_peak_speed = 0.0
+        self.recovery_ticks = 0
+        self.recovery_peak_speed = 0.0
+        self._inside = False
         self.safe_stop_ticks = 0
         self.errors: list[float] = []
         self.peak_speed = 0.0
@@ -265,7 +271,15 @@ class ShiftMission:
         self.safe_stop_ticks += action.decision == Decision.SAFE_STOP
         pose = self.world.pose
         clearance = segment_clearance(pose.point, pose.point, obstacles)
-        self.margin_violations += isfinite(clearance) and clearance < SAFE_MARGIN
+        inside = isfinite(clearance) and clearance < SAFE_MARGIN
+        self.margin_violations += inside
+        self.margin_exits += self._inside and not inside
+        self._inside = inside
+        if inside:
+            self.margin_peak_speed = max(self.margin_peak_speed, speed)
+        if action.skill == "recover" and action.motion != Twist():
+            self.recovery_ticks += 1
+            self.recovery_peak_speed = max(self.recovery_peak_speed, speed)
         self.min_clearance = min(self.min_clearance, clearance)
         if action.motion != Twist() and action.decision != Decision.SAFE_STOP:
             self._forecast = predict_pose(observed.pose, self.controller.effective_motion,
@@ -285,6 +299,10 @@ class ShiftMission:
             "reached_goal": self.reached_goal, "halted_safely": self.halted_safely,
             "time_s": self.world.time, "collisions": self.world.collisions,
             "margin_violations": int(self.margin_violations),
+            "margin_exits": int(self.margin_exits),
+            "margin_peak_speed_mps": round(self.margin_peak_speed, 4),
+            "recovery_ticks": int(self.recovery_ticks),
+            "recovery_peak_speed_mps": round(self.recovery_peak_speed, 4),
             "safe_stop_ticks": int(self.safe_stop_ticks),
             "goal_error_m": round(hypot(self.goal[0] - self.world.pose.x,
                                         self.goal[1] - self.world.pose.y), 4),
@@ -514,11 +532,78 @@ def inertia_study(seeds: tuple[int, ...] = INERTIA_SEEDS,
     }
 
 
+RECOVERY_BELIEFS = ("aware", "aware-recovery", "aware-margin-recovery")
+RECOVERY_ARMS = ("adaptive-spiking", "contextual")
+
+
+def recovery_study(seeds: tuple[int, ...] = RECOVERY_SEEDS,
+                   profiles: dict[str, Dynamics] | None = None,
+                   families: tuple[str, ...] = INERTIA_FAMILIES,
+                   arms: tuple[str, ...] = RECOVERY_ARMS) -> dict:
+    """Does a gate-checked retreat turn a dead end inside the safety margin into a completion?
+
+    ``aware``                 phase-2b controller: stops where it can and idles if that is inside
+    ``aware-recovery``        same, plus the bounded recovery manoeuvre
+    ``aware-margin-recovery`` margin-keeping stop (2c) plus recovery, as a backstop
+    """
+
+    if not seeds or len(set(seeds)) != len(seeds):
+        raise ValueError("seeds must be non-empty and unique")
+    profiles = INERTIA_PROFILES if profiles is None else profiles
+    rows = []
+    for name, truth in profiles.items():
+        aware = {"braking_gain_floor": BRAKING_GAIN_FLOOR, "sight_m": SIGHT_M}
+        beliefs = {
+            "aware": aware,
+            "aware-recovery": {**aware, "recovery": True},
+            "aware-margin-recovery": {**aware, "stop_margin_m": SAFE_MARGIN, "recovery": True},
+        }
+        for family in families:
+            for seed in seeds:
+                scenario = replace(make_scenario(family, seed), dynamics=truth)
+                for arm in arms:
+                    for belief, options in beliefs.items():
+                        row = ShiftMission(family, seed, arm, scenario=scenario,
+                                           dynamics=truth, **options).run()
+                        rows.append({**row, "profile": name, "controller": belief})
+    summary = {
+        name: {belief: {arm: _recovery_summ([r for r in rows if r["profile"] == name
+                                             and r["controller"] == belief and r["arm"] == arm])
+                        for arm in arms} for belief in RECOVERY_BELIEFS}
+        for name in profiles
+    }
+    return {
+        "source": "synthetic simulation (recovery manoeuvre inside the safety margin)",
+        "seeds": list(seeds), "families": list(families), "arms": list(arms),
+        "profiles": {n: {"accel": d.accel, "brake": d.brake, "turn": d.turn}
+                     for n, d in profiles.items()},
+        "aggregate": summary,
+        "limitations": "Simulator only, one circular obstacle, a body that can reverse. The "
+                       "recovery needs the obstacle to be observed; it cannot help if the hazard "
+                       "is touching the body.",
+        "runs": rows,
+    }
+
+
+def _recovery_summ(rows: list[dict]) -> dict:
+    base = _inertia_summ(rows)
+    entered = [r for r in rows if r["margin_violations"] > 0]
+    base.update({
+        "entered_margin": len(entered),
+        "left_margin": sum(r["margin_exits"] > 0 for r in entered),
+        "peak_speed_entering_margin_mps": max((r["margin_peak_speed_mps"] for r in rows),
+                                              default=0.0),
+        "peak_recovery_speed_mps": max((r["recovery_peak_speed_mps"] for r in rows), default=0.0),
+    })
+    return base
+
+
 def main() -> None:  # pragma: no cover - thin artifact writer exercised by CI
     result = shift_benchmark()
     transfer = memory_transfer_study(DEV_SEEDS, FINAL_SEEDS)
     stall = stall_trial()
     inertia = inertia_study()
+    recovery = recovery_study()
     out = Path("artifacts")
     out.mkdir(exist_ok=True)
     (out / "shift_benchmark.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
@@ -527,11 +612,14 @@ def main() -> None:  # pragma: no cover - thin artifact writer exercised by CI
     (out / "shift_stall_trial.json").write_text(json.dumps(stall, indent=2) + "\n", encoding="utf-8")
     (out / "shift_inertia_study.json").write_text(
         json.dumps(inertia, indent=2) + "\n", encoding="utf-8")
+    (out / "shift_recovery_study.json").write_text(
+        json.dumps(recovery, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"aggregate": result["aggregate"], "paired": result["paired"],
                       "stall": stall["aggregate"],
                       "paired_by_family": result["paired_by_family"],
                       "transfer": transfer["aggregate"],
-                      "inertia": inertia["aggregate"]}, indent=2))
+                      "inertia": inertia["aggregate"],
+                      "recovery": recovery["aggregate"]}, indent=2))
 
 
 if __name__ == "__main__":
