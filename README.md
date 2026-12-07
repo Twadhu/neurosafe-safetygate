@@ -61,10 +61,11 @@ subsequent runs reuse the local cache.
 ## Replay recorded EEG in the 3D robot scene
 
 The Recorded EEG replay tab can export three-class REST / LEFT / RIGHT probabilities from
-prerecorded PhysioNet EDF data. The same CSV and its matching SafetyGate configuration can be
-replayed through ROS 2 into the repository's 3D Gazebo robot. Gazebo supplies independent
-simulated lidar readings, and SafetyGate checks each prediction before a velocity command is
-sent to the simulated robot.
+prerecorded PhysioNet EDF data. The same CSV and its matching SafetyGate configuration can be replayed through ROS 2 into
+the repository's 3D Gazebo robot. An input SafetyGate checks the recorded probabilities,
+then accepted LEFT / RIGHT intent biases the event-driven spiking motor selector. An adaptive
+body model uses Gazebo odometry, while a motion-level SafetyGate checks simulated lidar and
+swept clearance before a velocity command is sent to the robot.
 
 This is an offline software-in-the-loop demonstration, not live EEG control. The EEG recordings
 do not contain synchronized robot sensor data. See the
@@ -102,8 +103,9 @@ physical performance, CPU cost and energy use require separate measurements.
 The upper-limb branch preserves virtual-arm kinematics, text and voice command interfaces, and
 offline EEG motor-imagery research. It remains a supplementary research direction, separate
 from the main embodied mobile-robot controller. The recorded EEG lab now exports the same
-three-class probabilities used by the ROS 2 replay node. Gazebo supplies its own simulated lidar
-context; it is not synchronized with the PhysioNet recordings.
+three-class probabilities used by the ROS 2 replay node. The 3D scene exercises the spiking
+motor selector and adaptive body model with independent Gazebo lidar and odometry; these
+simulated signals are not synchronized with the PhysioNet recordings.
 
 ## Verify
 
