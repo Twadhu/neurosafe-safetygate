@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import csv
 import json
+import itertools
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-import itertools
 
 import numpy as np
 
