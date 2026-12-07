@@ -14,6 +14,10 @@ from .world import DT, Observation, Point, Twist, segment_clearance, swept_clear
 MODES = ("fixed", "adaptive-periodic", "adaptive-spiking")
 SKILLS = ("advance", "arc_left", "arc_right", "pivot_left", "pivot_right", "wait")
 SAFE_MARGIN = 0.27
+BUFFER_MARGIN = 0.41
+FRESHNESS_S = 0.31
+HORIZON_S = 0.65
+MARKERS = ((1.55, 0.9), (3.7, 0.9), (1.55, -0.9), (3.7, -0.9))
 
 
 def rate_code_probabilities(
@@ -47,10 +51,6 @@ def rate_code_probabilities(
             "bins": bins,
         }
     return output
-BUFFER_MARGIN = 0.41
-FRESHNESS_S = 0.31
-HORIZON_S = 0.65
-MARKERS = ((1.55, 0.9), (3.7, 0.9), (1.55, -0.9), (3.7, -0.9))
 
 
 def limit(value: float, lower: float, upper: float) -> float:
@@ -184,7 +184,10 @@ class SpikeSelector:
             self.selected = max(fired, key=lambda skill: fired[skill] + weighted_scores[skill])
             for skill in scores.keys() - {self.selected}:
                 self.potential[skill] *= 0.45
-        elif self.selected not in weighted_scores or weighted_scores[self.selected] + 0.22 < max(weighted_scores.values()):
+        elif (
+            self.selected not in weighted_scores
+            or weighted_scores[self.selected] + 0.22 < max(weighted_scores.values())
+        ):
             self.selected = "wait"
         if self.plasticity_enabled and self.selected in fired:
             self.plasticity.record((self.selected,), now)
@@ -275,10 +278,17 @@ class MotorController:
         gate_config: SafetyGateConfig | None = None,
         *,
         plasticity_enabled: bool = True,
+        predictive_clearance: bool = False,
     ) -> None:
         if mode not in MODES:
             raise ValueError(f"Unknown mode: {mode}")
+        if not isinstance(predictive_clearance, bool):
+            raise TypeError("predictive_clearance must be a boolean")
         self.mode = mode
+        # When enabled, clearance sweeps use the motion the body model predicts the floor will
+        # produce (gain x command) instead of the raw command. Off by default so earlier
+        # published benchmark numbers stay reproducible.
+        self.predictive_clearance = predictive_clearance
         self.models = {"base": BodyModel()}
         self.zone = "base"
         self.network = SpikeSelector(plasticity_enabled=plasticity_enabled)
@@ -297,6 +307,14 @@ class MotorController:
     @property
     def model(self) -> BodyModel:
         return self.models[self.zone]
+
+    def physical_motion(self, motion: Twist) -> Twist:
+        """Motion used for clearance sweeps: predicted physical motion when enabled."""
+
+        if not self.predictive_clearance:
+            return motion
+        model = self.model
+        return Twist(motion.forward * model.forward, motion.turn * model.turn)
 
     def guard(self, observation: Observation | None, now: float, decision: Action) -> Action:
         valid = (
@@ -326,7 +344,12 @@ class MotorController:
         moving = decision.motion != Twist()
         command = Command.FORWARD if moving else Command.STOP
         clearance = (
-            swept_clearance(observation.pose, decision.motion, HORIZON_S, observation.obstacles)
+            swept_clearance(
+                observation.pose,
+                self.physical_motion(decision.motion),
+                HORIZON_S,
+                observation.obstacles,
+            )
             if fresh and moving and valid_motion
             else None
         )
@@ -492,7 +515,9 @@ class MotorController:
             if drive <= 0.10:
                 continue
             motion = self.model.compensate(nominal)
-            clearance = swept_clearance(pose, motion, HORIZON_S, observation.obstacles)
+            clearance = swept_clearance(
+                pose, self.physical_motion(motion), HORIZON_S, observation.obstacles
+            )
             if clearance >= SAFE_MARGIN:
                 scores[skill] = limit(drive - (0.13 if clearance < BUFFER_MARGIN else 0), 0.11, 1)
                 motions[skill] = motion
@@ -515,7 +540,10 @@ class MotorController:
                     direction * max(abs(nominal.turn), 0.45),
                 )
                 if swept_clearance(
-                    observation.pose, biased, HORIZON_S, observation.obstacles
+                    observation.pose,
+                    self.physical_motion(biased),
+                    HORIZON_S,
+                    observation.obstacles,
                 ) < SAFE_MARGIN:
                     scores.pop(skill, None)
                     motions.pop(skill, None)

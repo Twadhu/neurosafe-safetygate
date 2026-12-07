@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add phase 2: `ContextLibrary` infers body context from prediction error (no floor marker) with
+  recall, novelty creation, merging, stall detection and a bounded checkpoint; add
+  `PredictiveMotorController`, a forward model, and an opt-in `predictive_clearance` mode that sweeps
+  clearance on predicted physical motion (off by default, earlier results unchanged).
+- Add a hidden-context shift benchmark with five families, disjoint development/final seeds,
+  paired bootstrap statistics, over-speed and prediction-error metrics, a cross-mission memory
+  transfer study and a zero-traction stall trial. See `reports/phase2_predictive_motor_intelligence_2026-12-08.md`.
+
 - Restrict learned motor selection to the authorized external intent; credit only the winning spiking neuron, and clear pending credit on confirmed HOLD and body-context transitions.
 - Apply the independent EEG quality veto to both benchmark policies and exclude rejected trials from final research-model fitting.
 - Expand paired simulator CI to 100 missions and add aggregate and per-scene safety/completion metrics; add a 30-participant recorded PhysioNet study workflow.

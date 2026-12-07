@@ -10,7 +10,9 @@
 - Delivered: participant-disjoint recorded PhysioNet EEG probabilities replay through ROS 2
   into the 3D Gazebo robot, where SafetyGate filters intent, the spiking selector biases safe
   motor candidates, and the adaptive body model learns from simulated odometry feedback.
-- Next validation: add layouts and sensor-noise regimes beyond the seeded demonstration, and
+- Delivered (phase 2, simulator): marker-free contextual motor memory, forward-model prediction
+  error, stall detection and a hidden-context shift benchmark; see the 2026-12-08 report.
+- Next validation: add inertia and braking dynamics, then layouts and sensor-noise regimes beyond the seeded demonstration, and
   measure selector activity against total CPU time and control latency.
 
 ## First physical wheeled robot

@@ -36,6 +36,17 @@ jobs:
             artifacts/embodied_motor_memory.json
             artifacts/embodied_validated_memory.json
           if-no-files-found: error
+      - name: Run hidden-context shift benchmark and stall trial
+        run: python -m neurosafe.embodied.shift
+      - name: Upload shift benchmark
+        uses: actions/upload-artifact@v4
+        with:
+          name: embodied-shift-benchmark
+          path: |
+            artifacts/shift_benchmark.json
+            artifacts/shift_memory_transfer.json
+            artifacts/shift_stall_trial.json
+          if-no-files-found: error
       - run: python -m compileall -q src app ros2_ws/src/neurosafe_ros
       - run: python -c "import xml.etree.ElementTree as ET; ET.parse('ros2_ws/src/neurosafe_ros/package.xml'); ET.parse('ros2_ws/src/neurosafe_ros/worlds/neurosafe_world.sdf')"
       - run: pip install build && python -m build
