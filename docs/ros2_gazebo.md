@@ -153,6 +153,9 @@ The /neurosafe/status JSON payload includes a neural_activity object:
   six motor-skill channels inside the actual SpikeSelector.
 - fired_neurons identifies the skill channels that crossed the software firing threshold at
   the most recent selector update; selected_neuron reports the chosen motor skill.
+- gated_intent and eeg_gate_decision show whether the EEG SafetyGate accepted or stopped the
+  requested direction. The diagram dims raw LEFT / RIGHT input pathways when the gate does not
+  approve that direction.
 - gated_intent_rate reports the rate-code intensity passed to the motor controller.
 - network_totals reports cumulative event, spike and selector-update counters.
 
@@ -160,7 +163,8 @@ The live scene uses Gazebo odometry to place the robot, /cmd_vel to draw the com
 vector, and LiDAR returns to mark the nearest observed obstacle. The scene highlights a
 SafetyGate stop state and reports both the nearest LiDAR return and swept_clearance_m, the
 controller's predicted clearance along the proposed motion horizon. The EEG input gate and
-the independent motion gate are shown separately.
+the independent motion gate are shown separately. The neural pathway view distinguishes raw
+classifier activity from the direction actually approved by the EEG SafetyGate.
 
 The adaptive-learning plot shades the observed periods before entering the low-gain zone,
 inside the zone, and after leaving it. The three phase summaries are calculated from the
