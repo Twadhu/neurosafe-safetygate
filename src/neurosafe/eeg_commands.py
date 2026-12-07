@@ -151,7 +151,7 @@ def load_multiscale_command_features(subjects, task: Task, data_dir: Path):
             ]
 
             raw_samples = eeg.get_data()
-            samples = np.nan_to_num(raw_samples, copy=True)
+            samples = np.nan_to_num(raw_samples, copy=True, nan=0.0, posinf=0.0, neginf=0.0)
             filtered_bands = [
                 sosfiltfilt(
                     butter(4, band, btype="bandpass", fs=eeg.info["sfreq"], output="sos"),
