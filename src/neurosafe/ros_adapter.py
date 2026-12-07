@@ -2,15 +2,232 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass
+from math import atan2, ceil, cos, hypot, isfinite, sin, sqrt
 from pathlib import Path
 
-from .models import Command
+from .embodied.world import Pose
+from .models import Command, Prediction
+from .robot_simulator import CircleObstacle
 
 
 @dataclass(frozen=True)
 class VelocityCommand:
     linear_x: float
     angular_z: float
+
+
+@dataclass(frozen=True)
+class LidarFrame:
+    """Validated LaserScan data, with no-return beams represented as range_max."""
+
+    ranges: tuple[float | None, ...]
+    angle_min: float
+    angle_increment: float
+    range_min: float
+    range_max: float
+    closest_range_m: float
+    valid_beams: int
+    total_beams: int
+
+
+def pose_from_quaternion(
+    x: float,
+    y: float,
+    qx: float,
+    qy: float,
+    qz: float,
+    qw: float,
+) -> Pose:
+    """Convert finite odometry position and a normalised-safe quaternion to a 2D pose."""
+
+    values = (x, y, qx, qy, qz, qw)
+    if not all(isfinite(float(value)) for value in values):
+        raise ValueError("Odometry position and quaternion must be finite")
+
+    norm = sqrt(qx * qx + qy * qy + qz * qz + qw * qw)
+    if norm < 1e-6:
+        raise ValueError("Odometry quaternion must have a non-zero norm")
+
+    qx, qy, qz, qw = (value / norm for value in (qx, qy, qz, qw))
+    sin_yaw = 2.0 * (qw * qz + qx * qy)
+    cos_yaw = 1.0 - 2.0 * (qy * qy + qz * qz)
+    return Pose(float(x), float(y), atan2(sin_yaw, cos_yaw))
+
+
+def parse_lidar_frame(
+    ranges,
+    *,
+    angle_min: float,
+    angle_increment: float,
+    range_min: float,
+    range_max: float,
+    minimum_valid_fraction: float = 0.50,
+) -> LidarFrame:
+    """Validate a scan and distinguish clear +inf beams from corrupt measurements."""
+
+    try:
+        values = tuple(float(value) for value in ranges)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("LiDAR ranges must be numeric") from exc
+
+    if not values:
+        raise ValueError("LiDAR scan is empty")
+
+    metadata = (angle_min, angle_increment, range_min, range_max, minimum_valid_fraction)
+    if not all(isfinite(float(value)) for value in metadata):
+        raise ValueError("LiDAR metadata must be finite")
+    if range_min < 0 or range_max <= range_min:
+        raise ValueError("LiDAR range limits are invalid")
+    if len(values) > 1 and angle_increment == 0:
+        raise ValueError("LiDAR angle increment must be non-zero for multiple beams")
+    if not 0 < minimum_valid_fraction <= 1:
+        raise ValueError("minimum_valid_fraction must be in (0, 1]")
+
+    normalised: list[float | None] = []
+    valid_values: list[float] = []
+    for distance in values:
+        if distance == float("inf"):
+            # Positive infinity is a conventional no-return beam, not an obstacle.
+            normalised.append(float(range_max))
+            valid_values.append(float(range_max))
+        elif isfinite(distance) and range_min <= distance <= range_max:
+            normalised.append(distance)
+            valid_values.append(distance)
+        else:
+            normalised.append(None)
+
+    required = max(1, ceil(len(values) * minimum_valid_fraction))
+    if len(valid_values) < required:
+        raise ValueError(
+            f"LiDAR scan has too few valid beams: {len(valid_values)}/{len(values)}"
+        )
+
+    return LidarFrame(
+        ranges=tuple(normalised),
+        angle_min=float(angle_min),
+        angle_increment=float(angle_increment),
+        range_min=float(range_min),
+        range_max=float(range_max),
+        closest_range_m=min(valid_values),
+        valid_beams=len(valid_values),
+        total_beams=len(values),
+    )
+
+
+def lidar_point_inflation_for_footprint(
+    footprint_length_m: float,
+    footprint_width_m: float,
+    controller_radius_m: float,
+) -> float:
+    """Return extra point radius so controller geometry covers a rectangular footprint."""
+
+    values = (footprint_length_m, footprint_width_m, controller_radius_m)
+    if not all(isfinite(value) for value in values):
+        raise ValueError("Robot footprint dimensions must be finite")
+    if footprint_length_m <= 0 or footprint_width_m <= 0 or controller_radius_m < 0:
+        raise ValueError("Robot footprint dimensions must be positive")
+    circumscribed_radius = hypot(footprint_length_m / 2, footprint_width_m / 2)
+    return max(0.0, circumscribed_radius - controller_radius_m)
+
+
+def actuation_gain_region(
+    x: float,
+    start_x: float,
+    end_x: float,
+    forward_scale: float,
+    turn_scale: float,
+) -> tuple[str, float, float]:
+    """Return the actuator context and gains for the visible Gazebo disturbance zone."""
+
+    values = (x, start_x, end_x, forward_scale, turn_scale)
+    if not all(isfinite(value) for value in values):
+        raise ValueError("Actuation region values must be finite")
+    if start_x >= end_x:
+        raise ValueError("Actuation region start must be less than its end")
+    if not 0 < forward_scale <= 1 or not 0 < turn_scale <= 1:
+        raise ValueError("Actuation gain scales must be in (0, 1]")
+
+    if start_x <= x < end_x:
+        return "low_gain", forward_scale, turn_scale
+    return "base", 1.0, 1.0
+
+
+def project_lidar_obstacles(
+    frame: LidarFrame,
+    pose: Pose,
+    *,
+    sensor_offset_m: float = 0.28,
+    maximum_distance_m: float = 3.0,
+    obstacle_radius_m: float = 0.12,
+) -> tuple[CircleObstacle, ...]:
+    """Project every valid near-field beam into world-frame obstacle points."""
+
+    settings = (sensor_offset_m, maximum_distance_m, obstacle_radius_m)
+    pose_values = (pose.x, pose.y, pose.heading)
+    if not all(isfinite(value) for value in (*settings, *pose_values)):
+        raise ValueError("LiDAR projection settings and robot pose must be finite")
+    if sensor_offset_m < 0 or maximum_distance_m <= 0 or obstacle_radius_m <= 0:
+        raise ValueError("LiDAR projection distances and radius must be positive")
+
+    sensor_x = pose.x + sensor_offset_m * cos(pose.heading)
+    sensor_y = pose.y + sensor_offset_m * sin(pose.heading)
+    obstacles: dict[tuple[int, int], CircleObstacle] = {}
+
+    for index, distance in enumerate(frame.ranges):
+        if distance is None or distance < max(frame.range_min, 0.10):
+            continue
+        if distance >= min(frame.range_max, maximum_distance_m):
+            continue
+
+        angle = pose.heading + frame.angle_min + index * frame.angle_increment
+        x = sensor_x + distance * cos(angle)
+        y = sensor_y + distance * sin(angle)
+        # Five-centimetre spatial bins reduce duplicate returns without sparse sampling.
+        key = (round(x * 20), round(y * 20))
+        obstacles[key] = CircleObstacle(
+            key[0] / 20,
+            key[1] / 20,
+            obstacle_radius_m,
+        )
+
+    return tuple(obstacles[key] for key in sorted(obstacles))
+
+
+def parse_eeg_prediction_payload(
+    payload: object,
+    *,
+    now: float,
+    future_tolerance_s: float = 0.05,
+) -> Prediction:
+    """Parse and validate one ROS EEG message before it reaches the safety policy."""
+
+    if not isinstance(payload, dict):
+        raise TypeError("EEG prediction payload must be a JSON object")
+    if not isfinite(now) or not isfinite(future_tolerance_s) or future_tolerance_s < 0:
+        raise ValueError("EEG payload validation clock and tolerance must be finite")
+
+    try:
+        raw_probabilities = payload["probabilities"]
+        if not isinstance(raw_probabilities, dict) or not raw_probabilities:
+            raise ValueError("EEG probabilities must be a non-empty object")
+        if any(isinstance(value, bool) for value in raw_probabilities.values()):
+            raise ValueError("EEG probabilities cannot be boolean values")
+        probabilities = {
+            Command(name): float(value) for name, value in raw_probabilities.items()
+        }
+        command = Command(payload["command"])
+        created_at = float(payload["created_at"])
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Malformed EEG prediction payload") from exc
+
+    prediction = Prediction(command, probabilities, created_at)
+    if not isfinite(created_at) or not prediction.valid:
+        raise ValueError("EEG prediction contains an invalid probability vector or timestamp")
+    if created_at > now + future_tolerance_s:
+        raise ValueError("EEG prediction timestamp is in the future")
+    if command != max(probabilities, key=probabilities.get):
+        raise ValueError("EEG command does not match the highest class probability")
+    return prediction
 
 
 def command_to_velocity(
@@ -62,11 +279,111 @@ def load_replay_rows(
     path: str | Path,
     held_out_subject: int | None = None,
 ) -> list[dict[str, str]]:
-    """Load real-EEG cross-subject predictions for deterministic ROS replay."""
+    """Load recorded EEG predictions and optionally select one participant.
+
+    The current three-class Safety Intelligence Lab export identifies people
+    with a `participant` column. Earlier two-class evaluation files use
+    `held_out_subject`; both formats remain supported.
+    """
     with Path(path).open(newline="", encoding="utf-8") as handle:
-        rows = list(csv.DictReader(handle))
+        reader = csv.DictReader(handle)
+        columns = reader.fieldnames or []
+        rows = list(reader)
+
     if held_out_subject is not None:
-        rows = [row for row in rows if int(row["held_out_subject"]) == held_out_subject]
+        if "participant" in columns:
+            subject_column = "participant"
+        elif "held_out_subject" in columns:
+            subject_column = "held_out_subject"
+        else:
+            raise ValueError(
+                "EEG replay CSV must contain participant or held_out_subject"
+            )
+        try:
+            selected_subject = int(held_out_subject)
+            rows = [
+                row for row in rows if int(row[subject_column]) == selected_subject
+            ]
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid participant values in {subject_column}") from exc
+
     if not rows:
         raise ValueError("No EEG prediction rows matched the replay request")
     return rows
+
+
+def build_eeg_prediction_payload(
+    row: dict[str, str],
+    created_at: float,
+) -> dict[str, object]:
+    """Convert one recorded EEG CSV row into a validated ROS 2 prediction.
+
+    The three-class lab export includes REST, LEFT and RIGHT probabilities.
+    Legacy two-class files remain readable but cannot represent a REST class.
+    """
+    try:
+        timestamp = float(created_at)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("created_at must be a finite timestamp") from exc
+    if not isfinite(timestamp):
+        raise ValueError("created_at must be a finite timestamp")
+
+    has_rest = "rest_probability" in row and row["rest_probability"] not in ("", None)
+    fields = (
+        {
+            Command.STOP: "rest_probability",
+            Command.LEFT: "left_probability",
+            Command.RIGHT: "right_probability",
+        }
+        if has_rest
+        else {
+            Command.LEFT: "left_probability",
+            Command.RIGHT: "right_probability",
+        }
+    )
+    try:
+        probabilities = {command: float(row[field]) for command, field in fields.items()}
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("EEG replay row is missing a valid class probability") from exc
+
+    values = tuple(probabilities.values())
+    if any(not isfinite(value) or value < 0.0 or value > 1.0 for value in values):
+        raise ValueError("EEG probabilities must be finite values in [0, 1]")
+    if abs(sum(values) - 1.0) > 1e-6:
+        raise ValueError("EEG probabilities must sum to 1")
+
+    command = max(probabilities, key=probabilities.get)
+    payload: dict[str, object] = {
+        "command": command.value,
+        "probabilities": {
+            name.value: value for name, value in probabilities.items()
+        },
+        "created_at": timestamp,
+    }
+
+    participant = row.get("participant") or row.get("held_out_subject")
+    if participant not in (None, ""):
+        try:
+            payload["participant"] = int(participant)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("EEG replay participant must be an integer") from exc
+
+    trial = row.get("trial") or row.get("start_sample")
+    if trial not in (None, ""):
+        try:
+            payload["trial"] = int(trial)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("EEG replay trial identifier must be an integer") from exc
+
+    run = row.get("run")
+    if run not in (None, ""):
+        try:
+            payload["run"] = int(run)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("EEG replay run identifier must be an integer") from exc
+
+    truth = row.get("true_cue") or row.get("truth")
+    if truth:
+        payload["truth"] = str(truth)
+
+    return payload

@@ -1,67 +1,245 @@
-# ROS 2 and Gazebo integration
+# Recorded EEG to the 3D Gazebo robot
 
-This integration replays predictions produced by the participant-disjoint
-PhysioNet evaluation. It does not pretend that prerecorded EEG was recorded in
-the simulated environment. The replay evaluates the downstream safety and
-control path using authentic model outputs, while Gazebo supplies the current
-robot context through lidar.
+NeuroSafe can replay the three-class probabilities produced by the **Recorded EEG replay**
+experiment in the Safety Intelligence Lab into the repository's 3D Gazebo world. The full
+software path is:
 
-Version 1.0 fails closed when lidar is unavailable and publishes zero velocity
-when the EEG prediction stream exceeds its timeout. LEFT and RIGHT are treated
-as steering intent; cautious forward motion is supplied by shared control only
-while lidar reports sufficient clearance.
+`PhysioNet EDF → MNE preprocessing → participant-disjoint EEG model → REST / LEFT / RIGHT
+probabilities → ROS 2 replay node → EEG SafetyGate → spiking motor selector + adaptive body
+model → motion SafetyGate + Gazebo lidar / odometry → /cmd_vel → 3D robot`.
 
-## Supported stack
+The replay uses authentic, prerecorded EEG model outputs. Gazebo supplies a separate,
+simulated lidar stream. This is an offline software-in-the-loop demonstration, not live EEG
+control and not a physical-robot validation.
+
+## 1. Generate the three-class EEG replay files
+
+From the repository root, install the dashboard and EEG dependencies:
+
+```bash
+python -m pip install -e ".[dashboard,eeg]"
+python -m streamlit run app/embodied_simulator.py
+```
+
+Open **Safety Intelligence Lab → Recorded EEG replay**, choose at least four participants,
+and select **Download and replay real EEG recordings**. The first run downloads the selected
+PhysioNet EDF files into `.cache/mne/`; later runs reuse the cache.
+
+Download these two files from the results section:
+
+- `neurosafe_recorded_eeg_replay.csv`: held-out trials with raw REST, LEFT and RIGHT model
+  probabilities, participant IDs, cue labels, run IDs and sample positions.
+- `neurosafe_recorded_eeg_safety_config.json`: the exact confidence and uncertainty thresholds
+  selected in the dashboard for this replay.
+
+The ROS 2 replay node reads the raw probability columns. It does not trust or reuse the
+CSV's previous `safety_output` field. The EEG SafetyGate evaluates each prediction, then the
+neuromorphic motor node biases the spiking selector with accepted intent. A second motion-level
+check uses fresh Gazebo lidar and odometry before publishing velocity.
+
+## 2. Build the ROS 2 workspace
+
+Supported stack:
 
 - Ubuntu 24.04
 - ROS 2 Jazzy
 - Gazebo Harmonic
 - `ros_gz_sim` and `ros_gz_bridge`
 
-## Build
-
-Run the EEG evaluation first from the repository root:
-
-```bash
-pip install -e ".[eeg]"
-neurosafe evaluate-eeg --subjects 1-10
-```
-
-Then build the ROS workspace. The main Python package must be available in the
-same environment so the ROS node can import `neurosafe`.
+Make the main NeuroSafe Python package available in the same environment, then build the ROS
+workspace:
 
 ```bash
+python -m pip install -e ".[eeg]"
 source /opt/ros/jazzy/setup.bash
 cd ros2_ws
 colcon build --symlink-install
 source install/setup.bash
 ```
 
-## Launch
+## 3. Launch the 3D replay
 
-Use an absolute prediction path and an actually evaluated subject ID:
+Pass absolute paths to the two downloaded files. The parameter name
+`held_out_subject` is retained for compatibility; with the three-class lab CSV it selects
+the matching `participant` value.
 
 ```bash
 ros2 launch neurosafe_ros neurosafe_gazebo.launch.py \
-  predictions_csv:=$(realpath ../artifacts/physionet_cross_subject/predictions.csv) \
+  predictions_csv:=/absolute/path/neurosafe_recorded_eeg_replay.csv \
   held_out_subject:=1 \
-  config_path:=$(realpath ../config/default.json)
+  config_path:=/absolute/path/neurosafe_recorded_eeg_safety_config.json \
+  loop_replay:=false \
+  low_gain_start_x:=1.2 \
+  low_gain_end_x:=3.55 \
+  low_gain_forward_scale:=0.63 \
+  low_gain_turn_scale:=0.68
 ```
 
-Important topics:
+The launch starts Gazebo, bridges lidar, odometry and velocity topics, starts the neuromorphic
+motor node, and then starts EEG replay after the world has initialized. Each row is published
+at 0.4-second intervals. This is a demonstration playback rate, not the original EEG sampling
+rate or the participant's real-time response latency.
+
+- REST is mapped to STOP and produces zero velocity.
+- LEFT and RIGHT bias the event-driven spiking selector toward available safe left/right arc
+  or pivot candidates. They do not bypass route planning or obstacle checks.
+- The adaptive body model updates its forward and turn gains from Gazebo odometry and the
+  movement actually applied.
+- The EEG SafetyGate can restrict or stop a prediction because of low confidence, high
+  uncertainty, a nearby obstacle, stale data or an emergency-stop signal. A second motion-level
+  check validates fresh odometry and swept obstacle clearance before publishing velocity.
+- At the end of the CSV, the replay node publishes an explicit STOP and ends by default.
+  Set `loop_replay:=true` only when a repeating demonstration is wanted.
+
+## Adaptive body-model disturbance zone
+
+The Gazebo world shows an amber floor patch between x = 1.2 m and x = 3.55 m. While the
+robot is inside this region, the ROS 2 node applies a controlled actuator-gain disturbance:
+forward command gain is 0.63 and turn command gain is 0.68. It labels the observation
+`low_gain`, allowing the adaptive body model to learn a separate set of gains from odometry.
+Outside the patch, the node restores unit actuator gains and the `base` body model.
+
+This is a software-injected actuator-gain experiment, not a physical friction material or a
+measurement of real floor traction. It provides a repeatable way to demonstrate whether the
+body model detects a change in executed motion and compensates for it.
+
+The four launch parameters can be changed to move the region or vary the disturbance strength.
+The live status message reports the active body zone and the forward/turn plant scales.
+
+## 4. Open the NeuroSafe Live Demonstration
+
+Keep the ROS 2 environment sourced in the terminal that starts Streamlit. Install the optional
+dashboard dependencies if needed, then launch the existing multi-page app:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+python3 -m venv --system-site-packages .venv
+source .venv/bin/activate
+source ros2_ws/install/setup.bash
+python -m pip install -e ".[dashboard]"
+python -m streamlit run app/embodied_simulator.py
+```
+
+Choose **NeuroSafe Live Demonstration** from the Streamlit page navigation. The page subscribes
+to the EEG prediction, safety/motor status, LiDAR, odometry and velocity topics. It shows decoded
+class probabilities, the independent gate decision, selected spiking motor skill, aggregate
+neural counters, body-model adaptation, sensor freshness and a 3D digital-twin reconstruction.
+
+The 3D view is reconstructed from the known Gazebo world geometry plus live odometry and LiDAR
+returns. It is not a Gazebo camera stream. The EEG panel displays the classifier's REST / LEFT /
+RIGHT probabilities, not raw EEG voltage traces. The learning tab compares the body model's
+predicted forward/turn motion with the independent odometry measurement, and highlights the
+active low-gain context when the robot enters the amber zone.
+
+The ROS bridge uses the sensor-data QoS profile for LiDAR and odometry, then processes callbacks
+on a dedicated background executor thread so the Streamlit refresh loop does not need to spin
+ROS callbacks itself. The page separately reports missing or stale control/sensor streams. If
+the page reports that ROS 2 is unavailable, run Streamlit inside the sourced ROS 2 Jazzy Python
+environment. The dashboard and Gazebo nodes must share the same ROS domain and be able to
+discover one another over the network.
+
+### Neural signal path and live safety telemetry
+
+The /neurosafe/status JSON payload includes a neural_activity object:
+
+- input_probabilities contains the recorded EEG classifier's REST/STOP, LEFT and RIGHT
+  probabilities.
+- input_rate_code converts each class probability into a deterministic 12-slot software
+  rate-code pulse train. For accepted LEFT / RIGHT commands, the selected class's quantised
+  event count is passed as intent confidence into the motor controller and modulates the
+  preferred motor-candidate score before the SpikeSelector update. This is a software rate code,
+  not raw EEG samples or recorded biological spikes.
+- candidate_scores, encoded_candidate_levels and membrane_potentials expose the current
+  six motor-skill channels inside the actual SpikeSelector.
+- fired_neurons identifies the skill channels that crossed the software firing threshold at
+  the most recent selector update; selected_neuron reports the chosen motor skill.
+- gated_intent and eeg_gate_decision show whether the EEG SafetyGate accepted or stopped the
+  requested direction. The diagram dims raw LEFT / RIGHT input pathways when the gate does not
+  approve that direction.
+- gated_intent_rate reports the rate-code intensity passed to the motor controller.
+- network_totals reports cumulative event, spike and selector-update counters.
+
+The live scene uses Gazebo odometry to place the robot, /cmd_vel to draw the commanded motion
+vector, and LiDAR returns to mark the nearest observed obstacle. The scene highlights a
+SafetyGate stop state and reports both the nearest LiDAR return and swept_clearance_m, the
+controller's predicted clearance along the proposed motion horizon. The EEG input gate and
+the independent motion gate are shown separately. The neural pathway view distinguishes raw
+classifier activity from the direction actually approved by the EEG SafetyGate.
+
+The adaptive-learning plot shades the observed periods before entering the low-gain zone,
+inside the zone, and after leaving it. The three phase summaries are calculated from the
+bounded live status history, so a phase remains labelled as not observed until the robot
+actually reaches it. The body model learns from simulated Gazebo odometry and the injected
+software actuator-gain disturbance, not from physical traction measurements.
+
+These are software-level motor-skill units and controller telemetry. They are not individual
+biological neurons, a neuromorphic hardware trace, or a certified safety measurement.
+
+## 5. Inspect the ROS 2 topics
 
 | Topic | Type | Purpose |
 |---|---|---|
-| `/neurosafe/eeg_prediction` | `std_msgs/String` | Real EEG model probabilities as JSON |
-| `/scan` | `sensor_msgs/LaserScan` | Gazebo lidar context |
-| `/neurosafe/emergency_stop` | `std_msgs/Bool` | Manual hard stop |
-| `/neurosafe/status` | `std_msgs/String` | Auditable SafetyGate result |
-| `/cmd_vel` | `geometry_msgs/Twist` | Safe robot velocity |
+| `/neurosafe/eeg_prediction` | `std_msgs/String` | Recorded EEG probabilities and selected command |
+| `/scan` | `sensor_msgs/LaserScan` | Simulated Gazebo lidar |
+| `/odom` | `nav_msgs/Odometry` | Robot pose and motion feedback for the body model |
+| `/neurosafe/emergency_stop` | `std_msgs/Bool` | Independent manual stop input |
+| `/neurosafe/status` | `std_msgs/String` | SafetyGate decision, confidence and reasons |
+| `/cmd_vel` | `geometry_msgs/Twist` | Velocity command sent to the Gazebo robot |
 
-## Scientific boundary
+The replay node supports the current three-class lab export, including REST, and the
+neuromorphic motor node passes accepted LEFT / RIGHT intent into the spiking action selector.
+It retains compatibility with older two-class CSV files containing `held_out_subject`,
+`left_probability` and `right_probability`. The older format cannot express a REST class;
+use the three-class lab export for the full EEG-to-robot demonstration.
 
-PhysioNet trials encode left or right motor imagery in the original BCI task.
-They do not encode a user's reaction to this Gazebo scene. The integration is a
-reproducible open-loop replay for validating software plumbing, confidence
-gating, obstacle overrides, and safe stopping. A later closed-loop experiment
-requires live synchronized EEG and ethics approval.
+## 6. Sensor validation and live diagnostics
+
+The ROS 2 motor node validates incoming EEG messages before they reach the controller:
+the probability vector must be finite and sum to one, the selected command must match the
+highest-probability class, and future-dated messages are rejected. Old messages remain subject
+to the SafetyGate command timeout.
+
+Odometry quaternions are validated before conversion to planar pose. LiDAR ingestion checks the
+scan metadata and requires at least half of the beams to be valid. Positive-infinity readings
+are treated as no-return beams at the sensor's maximum range; NaN, negative-infinity and
+out-of-range readings are discarded. An empty or severely corrupted scan causes a fail-closed
+stop.
+
+Every valid near-field beam is projected into the world frame using the current robot pose and
+the front-lidar offset. The projection no longer samples only a sparse subset of the scan.
+The point-cloud inflation is derived from the 0.55 m wheel-to-wheel footprint in the
+Gazebo model, so the shared controller's smaller circular body approximation is expanded to
+cover the robot's circumscribed footprint before checking swept clearance.
+
+The /neurosafe/status message reports valid/total beam counts, sensor ages, EEG confidence and
+entropy, spiking events and spikes, adaptive body-model updates, learned body gains, and the
+body model's predicted versus odometry-measured forward/turn motion. These are diagnostic
+telemetry values, not certified safety measurements.
+
+Inspect the live diagnostics from another terminal:
+
+```bash
+ros2 topic echo /neurosafe/status
+ros2 topic hz /scan
+ros2 topic echo /cmd_vel
+```
+
+Test the independent emergency stop, then release it:
+
+```bash
+ros2 topic pub --once /neurosafe/emergency_stop std_msgs/msg/Bool "{data: true}"
+ros2 topic pub --once /neurosafe/emergency_stop std_msgs/msg/Bool "{data: false}"
+```
+
+## 7. Scientific and safety boundary
+
+- PhysioNet cue labels are annotations from a visually cued motor-imagery task. They are not
+  continuous measurements of a person's intention to control this robot.
+- The EEG recordings do not contain synchronized robot lidar, obstacle or motion telemetry.
+  Those signals are generated independently by the Gazebo world.
+- The 0.4-second playback interval is selected for demonstration. It is not the EEG window
+  duration, original cue timing, or measured control latency.
+- The software runs in simulation. Do not connect this demonstration to physical actuators
+  without a separately reviewed hardware adapter, watchdog, independent emergency stop,
+  measured braking limits, and an approved validation protocol.
+- This project is a research prototype, not a medical device or a certified safety system.

@@ -24,6 +24,7 @@ setup(
         "console_scripts": [
             "eeg_replay = neurosafe_ros.eeg_replay_node:main",
             "safety_gate = neurosafe_ros.safety_gate_node:main",
+            "neuromorphic_motor = neurosafe_ros.neuromorphic_motor_node:main",
         ],
     },
 )

@@ -3,6 +3,7 @@ from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, Time
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
 
@@ -12,6 +13,11 @@ def generate_launch_description():
     predictions_csv = LaunchConfiguration("predictions_csv")
     held_out_subject = LaunchConfiguration("held_out_subject")
     config_path = LaunchConfiguration("config_path")
+    loop_replay = LaunchConfiguration("loop_replay")
+    low_gain_start_x = LaunchConfiguration("low_gain_start_x")
+    low_gain_end_x = LaunchConfiguration("low_gain_end_x")
+    low_gain_forward_scale = LaunchConfiguration("low_gain_forward_scale")
+    low_gain_turn_scale = LaunchConfiguration("low_gain_turn_scale")
 
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -25,13 +31,26 @@ def generate_launch_description():
         arguments=[
             "/cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist",
             "/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan",
+            "/odom@nav_msgs/msg/Odometry[gz.msgs.Odometry",
         ],
         output="screen",
     )
-    safety_gate = Node(
+    neuromorphic_motor = Node(
         package="neurosafe_ros",
-        executable="safety_gate",
-        parameters=[{"config_path": config_path}],
+        executable="neuromorphic_motor",
+        parameters=[
+            {
+                "config_path": config_path,
+                "low_gain_start_x": ParameterValue(low_gain_start_x, value_type=float),
+                "low_gain_end_x": ParameterValue(low_gain_end_x, value_type=float),
+                "low_gain_forward_scale": ParameterValue(
+                    low_gain_forward_scale, value_type=float
+                ),
+                "low_gain_turn_scale": ParameterValue(
+                    low_gain_turn_scale, value_type=float
+                ),
+            }
+        ],
         output="screen",
     )
     replay = TimerAction(
@@ -45,6 +64,7 @@ def generate_launch_description():
                         "predictions_csv": predictions_csv,
                         "held_out_subject": held_out_subject,
                         "period_seconds": 0.4,
+                        "loop_replay": ParameterValue(loop_replay, value_type=bool),
                     }
                 ],
                 output="screen",
@@ -57,9 +77,14 @@ def generate_launch_description():
             DeclareLaunchArgument("predictions_csv"),
             DeclareLaunchArgument("held_out_subject", default_value="1"),
             DeclareLaunchArgument("config_path", default_value="config/default.json"),
+            DeclareLaunchArgument("loop_replay", default_value="false"),
+            DeclareLaunchArgument("low_gain_start_x", default_value="1.2"),
+            DeclareLaunchArgument("low_gain_end_x", default_value="3.55"),
+            DeclareLaunchArgument("low_gain_forward_scale", default_value="0.63"),
+            DeclareLaunchArgument("low_gain_turn_scale", default_value="0.68"),
             gazebo,
             bridge,
-            safety_gate,
+            neuromorphic_motor,
             replay,
         ]
     )

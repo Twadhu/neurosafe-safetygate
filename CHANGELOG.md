@@ -1,5 +1,75 @@
 # Changelog
 
+## Unreleased
+
+- Add phase 2: `ContextLibrary` infers body context from prediction error (no floor marker) with
+  recall, novelty creation, merging, stall detection and a bounded checkpoint; add
+  `PredictiveMotorController`, a forward model, and an opt-in `predictive_clearance` mode that sweeps
+  clearance on predicted physical motion (off by default, earlier results unchanged).
+- Add a hidden-context shift benchmark with five families, disjoint development/final seeds,
+  paired bootstrap statistics, over-speed and prediction-error metrics, a cross-mission memory
+  transfer study and a zero-traction stall trial. See `reports/phase2_predictive_motor_intelligence_2026-12-08.md`.
+- Add an actuator-inertia stress test (phase 2b): `Dynamics` (acceleration, braking and turn limits),
+  a hidden "popup" hazard, a braking-aware clearance check, a stopping-distance speed governor, an
+  optional sight-distance speed cap, and `inertia_study`. Controllers stay inertia-unaware by
+  default, so earlier results are unchanged. See `reports/phase2b_inertia_stress_2026-12-08.md`.
+- Add margin-keeping stops (`stop_margin_m`), a one-sided online `BrakeEstimator` and a start-up
+  `calibrate_braking` test; the inertia study now runs five controller beliefs on held-out seeds
+  3000-3019. See `reports/phase2c_braking_margin_2026-12-08.md`.
+
+- Restrict learned motor selection to the authorized external intent; credit only the winning spiking neuron, and clear pending credit on confirmed HOLD and body-context transitions.
+- Apply the independent EEG quality veto to both benchmark policies and exclude rejected trials from final research-model fitting.
+- Expand paired simulator CI to 100 missions and add aggregate and per-scene safety/completion metrics; add a 30-participant recorded PhysioNet study workflow.
+
+- Add a seeded paired embodied-simulation ablation to compare adaptive-spiking motor control with reward-modulated plasticity enabled versus disabled, including per-run skill weights and outcome deltas.
+
+- Add multi-trial REST-block adaptation for robust EEG feature centre and scale, with bounded log-scale updates, quality/REST confirmation gates and extreme-scale-drift rejection.
+
+- Add bounded reward-modulated eligibility-trace plasticity to the adaptive-spiking motor selector; reinforce motor skills from fresh waypoint progress and heading feedback, discard pending traces on safety stops, and expose per-skill weights in the ROS telemetry and live dashboard.
+
+- Add multiscale motor-cortex EEG features using 8-13 Hz and 13-30 Hz activity across three
+  cue-aligned temporal windows, with left/right sensorimotor channel contrasts.
+- Add a two-stage REST/movement then LEFT/RIGHT decoder with participant-separated model
+  selection, independent false-motion and wrong-direction threshold calibration, model-family
+  comparisons, held-out participant reports and research-only joblib artifacts.
+- Add a separate MILimbEEG hierarchical benchmark entry point and a manual real-data training
+  workflow. Keep PhysioNet and MILimbEEG results separate and do not pool incompatible protocols.
+- Strengthen threshold calibration with two held-out calibration participants per fold instead
+  of one, keeping both calibration participants separate from model selection and final testing.
+- Add robust participant-specific REST median/MAD normalization with a selectable calibration
+  budget, excluding calibration trials from every scored split.
+- Add bounded online REST-baseline drift updates gated by external REST confirmation and signal
+  quality, with outlier rejection and a recalibration-required state.
+- Add an explicit HOLD-first EEG decision layer with independent movement and direction
+  thresholds, signal-quality and recalibration vetoes, and exported decision reasons.
+- Add a per-window EEG amplitude/flatline screen, exclude poor-quality trials from training and
+  calibration, and force HOLD on poor-quality held-out trials with participant-level reporting.
+- Calibrate operating thresholds against the worst calibration participant rather than only
+  the mean, and report worst-participant held-out risk and minimum movement coverage.
+- Feed the gate-approved quantised LEFT / RIGHT EEG rate into the preferred motor-candidate
+  score, and publish the recorded EEG probability-to-event code plus live SpikeSelector
+  candidate scores, encoded levels, membrane potentials, fired skill neurons and selected cell.
+- Add live velocity-command vectors, nearest LiDAR obstacle highlighting, swept-path clearance,
+  independent input/motion SafetyGate telemetry and a gate-state timeline.
+- Segment adaptive body-model history into before, during and after the Gazebo low-gain zone;
+  add phase summaries and clearly distinguish software rate coding from biological neural data.
+- Improve the live cockpit's ROS 2 sensor compatibility with sensor-data QoS and a dedicated
+  background executor; add predicted-versus-measured body-motion telemetry and charts, active
+  low-gain zone highlighting, and per-stream freshness diagnostics.
+- Added a visible Gazebo actuator-gain disturbance zone with separate forward/turn scales;
+  the adaptive body model switches context and learns from odometry as the robot crosses it.
+- Validate ROS 2 EEG payloads, odometry quaternions and LiDAR scan quality before motion control;
+  project every valid near-field beam, inflate points to cover the Gazebo wheel footprint, and
+  expose sensor freshness, EEG uncertainty and motor telemetry.
+- Connected the Safety Intelligence Lab's three-class recorded EEG export (REST / LEFT / RIGHT)
+  to ROS 2, the event-driven spiking motor selector, the adaptive body model and the 3D Gazebo robot.
+- Added participant selection, probability validation, legacy two-class CSV compatibility,
+  and an explicit STOP when an EEG replay ends.
+- Added an export for the exact SafetyGate configuration used by the recorded EEG experiment.
+- Documented the separation between recorded EEG evidence and simulated Gazebo lidar context.
+- Updated the project overview and architecture to distinguish the primary event-driven embodied
+  motor controller from the supplementary EEG replay and upper-limb research paths.
+
 ## 1.0.0
 
 - Added nested participant isolation for confidence-threshold selection.
@@ -40,4 +110,3 @@
 - Added synthetic direct-control versus SafetyGate comparison.
 - Added a subject-specific PhysioNet CSP + LDA baseline.
 - Added the first Streamlit dashboard and automated tests.
-

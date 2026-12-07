@@ -80,3 +80,10 @@ direction) at the same allowed false-motion rate. A separate live or continuous 
 would be needed before making claims about intentional stopping or assistive deployment.
 
 Data: [PhysioNet EEG Motor Movement/Imagery Dataset v1.0.0](https://physionet.org/content/eegmmidb/1.0.0/).
+
+
+## Hierarchical decoder research extension
+
+The next experiment is implemented in [the hierarchical EEG benchmark guide](eeg_hierarchical_benchmark.md). It adds a motor-cortex multi-band, multi-window feature profile and compares a one-stage decoder with a two-stage policy: first REST versus movement, then LEFT versus RIGHT. The two stages have separate validation-only thresholds. The motion threshold is selected under a participant-balanced false-motion budget; the direction threshold is selected under a separate wrong-direction budget. Two participants are used for model selection and two other participants are used for threshold calibration in each fold. The outer test participant is separate from both roles.
+
+The extension is designed to test whether separating movement detection from direction selection improves the safety/utility trade-off. It does not presume that it will. The existing ten-participant pilot remains the only committed real-data result until the new study is run and its generated reports are reviewed.

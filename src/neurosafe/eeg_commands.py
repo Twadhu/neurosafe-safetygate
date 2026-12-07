@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import argparse
 import csv
+import itertools
 import json
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+
+from .eeg_adaptation import assess_eeg_window_quality
 
 
 @dataclass(frozen=True)
@@ -30,6 +33,13 @@ CODES = {"T0": 0, "T1": 1, "T2": 2}
 BANDS_HZ = ((8, 13), (13, 30))
 WINDOW_SECONDS = (1.0, 3.5)  # start inclusive, end exclusive
 THRESHOLDS = (*np.linspace(0.0, 1.0, 21).tolist(), 1.01)  # last option abstains on all motion
+MULTISCALE_BANDS_HZ = ((8.0, 13.0), (13.0, 30.0))
+MULTISCALE_WINDOWS = 3
+MOTOR_CHANNELS = (
+    "FC3", "FC4", "C3", "C4", "Cz", "CP3", "CP4",
+    "FC1", "FC2", "CP1", "CP2", "FCz", "CPz",
+)
+LATERAL_PAIRS = (("C3", "C4"), ("FC3", "FC4"), ("CP3", "CP4"))
 
 
 def valid_windows(annotations, sfreq, n_samples):
@@ -92,6 +102,107 @@ def load_command_features(subjects, task: Task, data_dir: Path):
     if not features:
         raise ValueError("No complete 1.0-3.5 s EEG windows were found")
     return np.stack(features), np.asarray(labels), np.asarray(groups), origins
+
+
+def load_multiscale_command_features(subjects, task: Task, data_dir: Path):
+    """Extract multi-band, multi-window motor-cortex features from continuous runs.
+
+    Each run is filtered before cue windows are cut, avoiding the edge artefacts
+    caused by filtering every short trial independently. Only motor-relevant
+    10-20 channels and left/right hemispheric contrasts are retained.
+    """
+
+    import mne
+    from mne.datasets import eegbci
+    from scipy.signal import butter, sosfiltfilt
+
+    selected_subjects = sorted({int(subject) for subject in subjects})
+    if not selected_subjects:
+        raise ValueError("At least one EEG participant is required")
+    data_dir.mkdir(parents=True, exist_ok=True)
+    features, labels, groups, origins = [], [], [], []
+    expected_channels = None
+
+    for subject in selected_subjects:
+        files = eegbci.load_data(
+            subject, list(task.runs), path=data_dir, update_path=False, verbose=False
+        )
+        for run, filename in zip(task.runs, files, strict=True):
+            raw = mne.io.read_raw_edf(filename, preload=False, verbose=False)
+            eegbci.standardize(raw)
+            eeg = raw.copy().pick("eeg")
+            channel_names = tuple(eeg.ch_names)
+            if expected_channels is None:
+                expected_channels = channel_names
+            elif channel_names != expected_channels:
+                raise ValueError(f"EEG channel mismatch in participant {subject}, run {run}")
+
+            channel_indices = {name: index for index, name in enumerate(channel_names)}
+            selected_names = [name for name in MOTOR_CHANNELS if name in channel_indices]
+            if len(selected_names) < 6 or not {"C3", "C4"} <= set(selected_names):
+                raise ValueError(
+                    f"Participant {subject} is missing required motor-cortex EEG channels"
+                )
+            selected_indices = [channel_indices[name] for name in selected_names]
+            lateral_pairs = [
+                (channel_indices[left], channel_indices[right])
+                for left, right in LATERAL_PAIRS
+                if left in channel_indices and right in channel_indices
+            ]
+
+            raw_samples = eeg.get_data()
+            samples = np.nan_to_num(raw_samples, copy=True, nan=0.0, posinf=0.0, neginf=0.0)
+            filtered_bands = [
+                sosfiltfilt(
+                    butter(4, band, btype="bandpass", fs=eeg.info["sfreq"], output="sos"),
+                    samples,
+                    axis=-1,
+                )
+                for band in MULTISCALE_BANDS_HZ
+            ]
+            annotations = zip(
+                raw.annotations.onset,
+                raw.annotations.duration,
+                raw.annotations.description,
+                strict=True,
+            )
+            for start, stop, label in valid_windows(annotations, eeg.info["sfreq"], eeg.n_times):
+                edges = np.linspace(start, stop, MULTISCALE_WINDOWS + 1, dtype=int)
+                vector = []
+                for filtered in filtered_bands:
+                    for segment_start, segment_stop in itertools.pairwise(edges):
+                        segment = filtered[:, segment_start:segment_stop]
+                        log_variance = np.log(np.var(segment, axis=-1) + 1e-20)
+                        vector.extend(log_variance[selected_indices].tolist())
+                        vector.extend(
+                            float(log_variance[left] - log_variance[right])
+                            for left, right in lateral_pairs
+                        )
+                features.append(vector)
+                labels.append(label)
+                groups.append(subject)
+                quality = assess_eeg_window_quality(
+                    raw_samples[selected_indices, start:stop]
+                )
+                if not quality["signal_quality_ok"]:
+                    vector = [0.0] * len(vector)
+                origins.append(
+                    {
+                        "participant": subject,
+                        "run": int(run),
+                        "start_sample": int(start),
+                        **quality,
+                    }
+                )
+
+    if not features:
+        raise ValueError("No complete multiscale EEG windows were found")
+    return (
+        np.asarray(features, dtype=float),
+        np.asarray(labels, dtype=int),
+        np.asarray(groups, dtype=int),
+        origins,
+    )
 
 
 def participant_folds(groups):

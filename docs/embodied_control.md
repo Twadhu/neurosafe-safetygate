@@ -30,6 +30,20 @@ uses a conventional processor; the term *neuromorphic* refers to the event-drive
 selection model. Candidate scores and safety checks still run every period. A reduction in
 selector updates does not measure full computation, power, or inference latency.
 
+## External intent input
+
+The motor controller also accepts an optional high-level intent (`LEFT`, `RIGHT`, `FORWARD`
+or `STOP`). A directional intent raises the score of the matching candidate only when that
+candidate already passes the swept-clearance filter. It therefore biases the spiking selector
+without inserting an unsafe action into the candidate set. A STOP intent clears pending spikes
+and returns a zero-motion action. An external SafetyGate may also supply a reduced speed scale;
+the controller applies that scale before remembering the executed motion, so body-model feedback
+uses the motion that was actually sent.
+
+The ROS 2 EEG-to-Gazebo node uses this interface: accepted recorded LEFT / RIGHT probabilities
+bias the spiking selector, REST holds the robot, and odometry feedback updates the adaptive body
+model. This is offline replay, not continuous or live brain control.
+
 ## Safety policy stress testing
 
 The separate [Safety Intelligence Lab](safety_intelligence_lab.md) evaluates the same

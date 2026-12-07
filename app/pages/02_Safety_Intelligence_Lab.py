@@ -476,6 +476,17 @@ with eeg:
                             "restrict_threshold": eeg_config.restrict_threshold,
                             "maximum_entropy": eeg_config.maximum_entropy,
                         },
+                        "gazebo_gate_config": {
+                            "execute_threshold": eeg_config.execute_threshold,
+                            "restrict_threshold": eeg_config.restrict_threshold,
+                            "maximum_entropy": eeg_config.maximum_entropy,
+                            "command_timeout_ms": eeg_config.command_timeout_ms,
+                            "minimum_obstacle_distance_m": (
+                                eeg_config.minimum_obstacle_distance_m
+                            ),
+                            "restricted_speed_scale": eeg_config.restricted_speed_scale,
+                            "normal_speed_mps": eeg_config.normal_speed_mps,
+                        },
                     }
                 st.success("Recorded EEG replay completed.")
             except ImportError as exc:
@@ -627,11 +638,18 @@ with eeg:
             "feature_bands_hz": [[8, 13], [13, 30]],
             "confusion_counts": eeg_result["confusion"],
             "settings": eeg_result["settings"],
+            "gazebo_gate_config": eeg_result["gazebo_gate_config"],
             "metrics": eeg_summary,
         }
-        download_cols = st.columns(2)
+        st.info(
+            "3D Gazebo replay is connected to the event-driven motor brain. The CSV contains "
+            "raw REST / LEFT / RIGHT probabilities. SafetyGate filters each intent, the "
+            "spiking selector biases safe motor actions, and Gazebo lidar plus odometry feed "
+            "the motion-level safety and adaptive body-model loop."
+        )
+        download_cols = st.columns(3)
         download_cols[0].download_button(
-            "Download recorded EEG trial replay CSV",
+            "Download Gazebo-compatible EEG CSV",
             pd.DataFrame(eeg_trials).to_csv(index=False).encode("utf-8"),
             file_name="neurosafe_recorded_eeg_replay.csv",
             mime="text/csv",
@@ -641,6 +659,13 @@ with eeg:
             "Download recorded EEG summary JSON",
             json.dumps(eeg_payload, indent=2),
             file_name="neurosafe_recorded_eeg_summary.json",
+            mime="application/json",
+            use_container_width=True,
+        )
+        download_cols[2].download_button(
+            "Download Gazebo SafetyGate config",
+            json.dumps(eeg_result["gazebo_gate_config"], indent=2),
+            file_name="neurosafe_recorded_eeg_safety_config.json",
             mime="application/json",
             use_container_width=True,
         )

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 from dataclasses import asdict, dataclass, fields, replace
 from math import hypot, isfinite
+from statistics import mean, median
 
 from ..models import Decision
 from .controller import MODES, SAFE_MARGIN, Action, MotorController
@@ -50,12 +52,25 @@ class Record:
     events: int
     spikes: int
     neural_updates: int
+    plasticity_updates: int
+    positive_plasticity_updates: int
+    negative_plasticity_updates: int
+    last_motor_reward: float | None
+    skill_weights_json: str
 
 
 class Mission:
     """A live simulation session with explicit state and a reproducible sensor seed."""
 
-    def __init__(self, scene: str, mode: str, seed: int = 42, goal: Point = DESTINATION) -> None:
+    def __init__(
+        self,
+        scene: str,
+        mode: str,
+        seed: int = 42,
+        goal: Point = DESTINATION,
+        *,
+        plasticity_enabled: bool = True,
+    ) -> None:
         if scene not in SCENES:
             raise ValueError(f"Unknown scene: {scene}")
         if not all(isfinite(coordinate) for coordinate in goal):
@@ -64,7 +79,10 @@ class Mission:
         self.seed = seed
         self.scenario = SCENES[scene]
         self.world = World(self.scenario, seed)
-        self.controller = MotorController(mode)
+        self.controller = MotorController(
+            mode,
+            plasticity_enabled=plasticity_enabled and mode == "adaptive-spiking",
+        )
         self.goal = goal
         self.history: list[Record] = []
         self.latest: Observation | None = None
@@ -106,6 +124,7 @@ class Mission:
         clearance = segment_clearance(pose.point, pose.point, self.obstacles)
         model = self.controller.model
         feedback = self.controller.feedback
+        plasticity = self.controller.network.plasticity
         self.history.append(
             Record(
                 time_s=now,
@@ -129,6 +148,11 @@ class Mission:
                 events=self.controller.network.events,
                 spikes=self.controller.network.spikes,
                 neural_updates=self.controller.network.updates,
+                plasticity_updates=plasticity.update_count,
+                positive_plasticity_updates=plasticity.positive_update_count,
+                negative_plasticity_updates=plasticity.negative_update_count,
+                last_motor_reward=plasticity.last_reward,
+                skill_weights_json=json.dumps(plasticity.weights, sort_keys=True),
             )
         )
         self.finished = (
@@ -161,6 +185,12 @@ class Mission:
             "neural_updates": self.controller.network.updates,
             "encoded_events": self.controller.network.events,
             "spikes": self.controller.network.spikes,
+            "plasticity_enabled": self.controller.network.plasticity_enabled,
+            "plasticity_updates": self.controller.network.plasticity.update_count,
+            "positive_plasticity_updates": self.controller.network.plasticity.positive_update_count,
+            "negative_plasticity_updates": self.controller.network.plasticity.negative_update_count,
+            "last_motor_reward": self.controller.network.plasticity.last_reward,
+            "final_skill_weights": dict(self.controller.network.plasticity.weights),
         }
 
     def csv(self) -> str:
@@ -181,3 +211,110 @@ def benchmark(scenes: tuple[str, ...], seeds: tuple[int, ...]) -> dict:
                     mission.step()
                 results.append(mission.summary())
     return {"source": "synthetic simulation", "runs": results}
+
+
+def plasticity_ablation(scenes: tuple[str, ...], seeds: tuple[int, ...]) -> dict:
+    """Compare identical adaptive-spiking missions with learning on and off."""
+
+    if not scenes or not seeds:
+        raise ValueError("scenes and seeds cannot be empty")
+    if len(set(scenes)) != len(scenes) or len(set(seeds)) != len(seeds):
+        raise ValueError("scenes and seeds must be unique")
+    runs = []
+    comparisons = []
+    for scene in scenes:
+        for seed in seeds:
+            paired = {}
+            for enabled in (False, True):
+                mission = Mission(
+                    scene,
+                    "adaptive-spiking",
+                    seed,
+                    plasticity_enabled=enabled,
+                )
+                while not mission.finished:
+                    mission.step()
+                summary = mission.summary()
+                paired[enabled] = summary
+                runs.append(summary)
+            without_learning = paired[False]
+            with_learning = paired[True]
+            comparisons.append(
+                {
+                    "scene": scene,
+                    "seed": seed,
+                    "completion_time_delta_s": round(
+                        with_learning["time_s"] - without_learning["time_s"], 4
+                    ),
+                    "goal_error_delta_m": round(
+                        with_learning["goal_error_m"] - without_learning["goal_error_m"], 4
+                    ),
+                    "collision_delta": (
+                        with_learning["collisions"] - without_learning["collisions"]
+                    ),
+                    "safe_stop_delta": (
+                        with_learning["safe_stop_ticks"] - without_learning["safe_stop_ticks"]
+                    ),
+                    "margin_violation_delta": (
+                        with_learning["samples_inside_margin"]
+                        - without_learning["samples_inside_margin"]
+                    ),
+                    "both_reached_goal": bool(
+                        with_learning["reached_goal"] and without_learning["reached_goal"]
+                    ),
+                }
+            )
+    return {
+        "source": "synthetic simulation",
+        "experiment": "paired adaptive-spiking plasticity ablation",
+        "interpretation": (
+            "A simulator comparison only. It does not establish EEG decoding accuracy, "
+            "physical-robot performance or clinical benefit."
+        ),
+        "runs": runs,
+        "paired_comparisons": comparisons,
+        "aggregate": _aggregate_ablation(runs, comparisons),
+        "by_scene": {
+            scene: _aggregate_ablation(
+                [run for run in runs if run["scene"] == scene],
+                [pair for pair in comparisons if pair["scene"] == scene],
+            )
+            for scene in scenes
+        },
+    }
+
+
+def _aggregate_ablation(runs: list[dict], comparisons: list[dict]) -> dict:
+    """Summarize paired outcomes without treating failed missions as fast successes."""
+
+    successful_pairs = [pair for pair in comparisons if pair["both_reached_goal"]]
+    time_deltas = [pair["completion_time_delta_s"] for pair in successful_pairs]
+    conditions = {}
+    for enabled in (False, True):
+        group = [run for run in runs if run["plasticity_enabled"] == enabled]
+        completed = [run for run in group if run["reached_goal"]]
+        conditions["enabled" if enabled else "disabled"] = {
+            "missions": len(group),
+            "completed": len(completed),
+            "completion_rate": round(len(completed) / len(group), 4),
+            "collisions": sum(run["collisions"] for run in group),
+            "margin_violations": sum(run["samples_inside_margin"] for run in group),
+            "safe_stop_ticks": sum(run["safe_stop_ticks"] for run in group),
+            "mean_completed_time_s": (
+                round(mean(run["time_s"] for run in completed), 4) if completed else None
+            ),
+            "mean_goal_error_m": round(mean(run["goal_error_m"] for run in group), 4),
+            "plasticity_updates": sum(run["plasticity_updates"] for run in group),
+        }
+    return {
+        "pairs": len(comparisons),
+        "jointly_completed_pairs": len(successful_pairs),
+        "conditions": conditions,
+        "mean_paired_time_delta_s": round(mean(time_deltas), 4) if time_deltas else None,
+        "median_paired_time_delta_s": round(median(time_deltas), 4) if time_deltas else None,
+        "faster_with_learning": sum(delta < 0 for delta in time_deltas),
+        "slower_with_learning": sum(delta > 0 for delta in time_deltas),
+        "unchanged_time": sum(delta == 0 for delta in time_deltas),
+        "collision_delta": sum(pair["collision_delta"] for pair in comparisons),
+        "margin_violation_delta": sum(pair["margin_violation_delta"] for pair in comparisons),
+    }

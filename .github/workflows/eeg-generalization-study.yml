@@ -1,0 +1,43 @@
+name: EEG unseen-participant study
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/recorded-eeg-to-gazebo
+    paths:
+      - .github/workflows/eeg-generalization-study.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eeg-generalization-study-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  physionet-30:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install EEG dependencies
+        run: python -m pip install -e ".[eeg]"
+      - name: Screen 30 recorded participants and compare matched calibration arms
+        run: python -m neurosafe.eeg_study
+      - name: Upload EEG study evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: physionet-unseen-30-${{ github.run_id }}
+          path: artifacts/physionet_unseen_30/
+          if-no-files-found: warn
+          retention-days: 30

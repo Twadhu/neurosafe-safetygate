@@ -73,6 +73,29 @@ python -m pip install -e ".[dashboard,eeg]"
 python -m streamlit run app/embodied_simulator.py
 ```
 
+
+## Replay the recorded EEG in the 3D Gazebo scene
+
+The same three-class CSV exported by the Recorded EEG replay tab can be passed to the ROS 2
+replay node. This connects held-out PhysioNet probabilities to the 3D wheeled robot while
+keeping the data sources distinct:
+
+1. PhysioNet provides the recorded EEG and the model's REST / LEFT / RIGHT probabilities.
+2. The ROS 2 replay node publishes those probabilities as timestamped messages.
+3. An input SafetyGate checks confidence and uncertainty against Gazebo's simulated lidar.
+4. Accepted LEFT / RIGHT intent biases the event-driven spiking motor selector toward an
+   available safe arc or pivot; REST holds the robot.
+5. The adaptive body model uses Gazebo odometry feedback, while a motion-level SafetyGate
+   checks sensor freshness and swept clearance before velocity is sent to the robot.
+
+Download both the replay CSV and matching SafetyGate config JSON from the lab. Follow
+[the ROS 2 and Gazebo replay guide](ros2_gazebo.md) to build and launch the scene. The replay
+node selects one participant at a time and publishes a final STOP when the file ends.
+
+This is an offline software-in-the-loop demonstration. The EEG dataset has no synchronized
+robot telemetry, so Gazebo lidar is simulated, not part of the EEG recording. The 3D scene
+does not establish live intent decoding, physical-robot safety, or clinical performance.
+
 ## Reported measures
 
 | Measure | Meaning |

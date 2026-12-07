@@ -2,21 +2,73 @@
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field, replace
 from heapq import heappop, heappush
 from math import atan2, cos, exp, hypot, isfinite, pi, sin
 
 from ..models import Command, Decision, Prediction, RobotContext
 from ..safety_gate import SafetyGate, SafetyGateConfig
-from .world import DT, Observation, Point, Twist, segment_clearance, swept_clearance, wrap
+from .plasticity import RewardModulatedPlasticity
+from .world import (
+    DT,
+    Dynamics,
+    Observation,
+    Point,
+    Twist,
+    segment_clearance,
+    swept_clearance,
+    wrap,
+)
 
 MODES = ("fixed", "adaptive-periodic", "adaptive-spiking")
 SKILLS = ("advance", "arc_left", "arc_right", "pivot_left", "pivot_right", "wait")
+BRAKE_EPISODE_MAX = 40
+BRAKE_EPISODE_MIN = 4  # braking ticks needed before a braking estimate is trusted
+BRAKE_MIN_SPEED_MPS = 0.12  # slower than this the pose noise swamps the speed slope
+BRAKE_DOUBT = 0.80  # only act if the measured limit is below this fraction of the belief
+BRAKE_SAFETY = 0.90  # adopt slightly less braking than measured
+MIN_STOP_TRAVEL_M = 0.02
+GOVERNOR_SCALES = (0.7, 0.45, 0.25)  # speed fractions tried when braking distance is too long
+STOP_TICKS_MAX = 30  # longest braking sweep checked when actuator dynamics are known
 SAFE_MARGIN = 0.27
 BUFFER_MARGIN = 0.41
 FRESHNESS_S = 0.31
 HORIZON_S = 0.65
 MARKERS = ((1.55, 0.9), (3.7, 0.9), (1.55, -0.9), (3.7, -0.9))
+
+
+def rate_code_probabilities(
+    probabilities: dict[object, float], slots: int = 12
+) -> dict[str, dict[str, object]]:
+    """Convert recorded EEG class probabilities into a deterministic rate-coded pulse train.
+
+    The returned bins are a visual/software encoding of classifier probabilities. They
+    are not measured EEG spikes or physical-neuron activity.
+    """
+
+    if not isinstance(slots, int) or isinstance(slots, bool) or slots < 1:
+        raise ValueError("slots must be a positive integer")
+    normalised = {
+        str(getattr(label, "value", label)).upper(): float(value)
+        for label, value in probabilities.items()
+    }
+    output: dict[str, dict[str, object]] = {}
+    for label in ("STOP", "LEFT", "RIGHT"):
+        probability = normalised.get(label, 0.0)
+        if not isfinite(probability) or not 0.0 <= probability <= 1.0:
+            raise ValueError("EEG probabilities must be finite values in [0, 1]")
+        event_count = min(slots, int(probability * slots + 0.5))
+        bins = [False] * slots
+        for pulse in range(event_count):
+            index = min(slots - 1, int((pulse + 0.5) * slots / event_count))
+            bins[index] = True
+        output[label] = {
+            "probability": probability,
+            "event_count": event_count,
+            "bins": bins,
+        }
+    return output
 
 
 def limit(value: float, lower: float, upper: float) -> float:
@@ -91,7 +143,10 @@ class BodyModel:
 class SpikeSelector:
     """Quantised polarities trigger leaky integrate-and-fire updates with lateral inhibition."""
 
-    def __init__(self) -> None:
+    def __init__(self, plasticity_enabled: bool = True) -> None:
+        if not isinstance(plasticity_enabled, bool):
+            raise TypeError("plasticity_enabled must be a boolean")
+        self.plasticity_enabled = plasticity_enabled
         self.potential = dict.fromkeys(SKILLS, 0.0)
         self.encoded: dict[str, int] = {}
         self.last_time = -1.0
@@ -99,9 +154,26 @@ class SpikeSelector:
         self.events = 0
         self.spikes = 0
         self.updates = 0
+        self.last_input_scores: dict[str, float] = {}
+        self.last_events: tuple[str, ...] = ()
+        self.last_fired: tuple[str, ...] = ()
+        self.last_update_time: float | None = None
+        self.last_spike_time: float | None = None
+        self.plasticity = RewardModulatedPlasticity(SKILLS)
+        self.last_weighted_scores: dict[str, float] = {}
 
     def select(self, scores: dict[str, float], now: float) -> str:
-        current = {skill: round(12 * score) for skill, score in scores.items()}
+        self.last_input_scores = dict(scores)
+        weighted_scores = {
+            skill: (
+                self.plasticity.weighted_score(skill, score)
+                if self.plasticity_enabled
+                else float(score)
+            )
+            for skill, score in scores.items()
+        }
+        self.last_weighted_scores = weighted_scores
+        current = {skill: round(12 * score) for skill, score in weighted_scores.items()}
         changes = [skill for skill in scores if self.encoded.get(skill) != current[skill]]
         removed = self.encoded.keys() - current.keys()
         for skill in removed:
@@ -110,23 +182,33 @@ class SpikeSelector:
         if not changes and not removed and not due:
             return self.selected
         self.updates += 1
+        self.last_update_time = now
+        self.last_events = (*changes, *sorted(removed))
         self.events += len(changes) + len(removed) + int(due)
         decay = exp(-(now - self.last_time) / 0.20)
         self.last_time = now
         self.encoded = current
         fired: dict[str, float] = {}
-        for skill, score in scores.items():
+        for skill, score in weighted_scores.items():
             self.potential[skill] = decay * self.potential[skill] + 0.95 * score
             if self.potential[skill] >= 0.72:
                 fired[skill] = self.potential[skill]
                 self.potential[skill] -= 0.72
+        self.last_fired = tuple(fired)
+        if fired:
+            self.last_spike_time = now
         self.spikes += len(fired)
         if fired:
-            self.selected = max(fired, key=lambda skill: fired[skill] + scores[skill])
+            self.selected = max(fired, key=lambda skill: fired[skill] + weighted_scores[skill])
             for skill in scores.keys() - {self.selected}:
                 self.potential[skill] *= 0.45
-        elif self.selected not in scores or scores[self.selected] + 0.22 < max(scores.values()):
+        elif (
+            self.selected not in weighted_scores
+            or weighted_scores[self.selected] + 0.22 < max(weighted_scores.values())
+        ):
             self.selected = "wait"
+        if self.plasticity_enabled and self.selected in fired:
+            self.plasticity.record((self.selected,), now)
         return self.selected
 
     def reset(self) -> None:
@@ -136,6 +218,74 @@ class SpikeSelector:
         self.encoded.clear()
         self.selected = "wait"
         self.last_time = -1.0
+        self.last_input_scores.clear()
+        self.last_events = ()
+        self.last_fired = ()
+        self.last_update_time = None
+        self.last_spike_time = None
+        self.last_weighted_scores.clear()
+        self.plasticity.clear_eligibility()
+
+    def reinforce(self, reward: float, now: float) -> dict[str, object]:
+        if not self.plasticity_enabled:
+            return self.plasticity.diagnostics()
+        return self.plasticity.apply_reward(reward, now)
+
+    def discard_eligibility(self) -> None:
+        self.plasticity.clear_eligibility()
+
+
+class BrakeEstimator:
+    """One-sided online estimate of the braking limit from measured speed during hard braking.
+
+    The belief may only be lowered: believing the body brakes harder than it does is the
+    dangerous error, so a higher measurement never raises it.
+    """
+
+    def __init__(self, dynamics: Dynamics) -> None:
+        if dynamics.brake is None:
+            raise ValueError("a braking estimate needs a finite believed braking limit")
+        self.dynamics = dynamics
+        self.updates = 0
+        self._episode: deque[tuple[float, float]] = deque(maxlen=BRAKE_EPISODE_MAX)
+        self._pending = False
+        self._previous: Observation | None = None
+
+    def step(self, observation: Observation | None, velocity: Twist, command: Twist,
+             gain: float) -> Twist:
+        """Advance the believed velocity by one tick and learn from the measured motion."""
+
+        following = self.dynamics.slew(velocity, command)
+        previous, self._previous = self._previous, observation
+        measured = None
+        if previous is not None and observation is not None:
+            dt = observation.timestamp - previous.timestamp
+            if 0.01 <= dt <= DT * 1.25:
+                a, b = previous.pose, observation.pose
+                measured = ((b.x - a.x) * cos(a.heading) + (b.y - a.y) * sin(a.heading)) / dt
+        if self._pending and measured is not None:
+            self._episode.append((observation.timestamp, measured))
+        elif self._episode:
+            self._finish(gain)
+        # Hard braking this tick: the believed velocity is falling at the full braking limit.
+        drop = velocity.forward - following.forward
+        self._pending = drop > 0 and drop >= 0.95 * self.dynamics.brake * DT
+        return following
+
+    def _finish(self, gain: float) -> None:
+        samples = list(self._episode)
+        self._episode.clear()
+        if len(samples) < BRAKE_EPISODE_MIN or samples[0][1] < BRAKE_MIN_SPEED_MPS:
+            return
+        n = len(samples)
+        mean_t = sum(t for t, _ in samples) / n
+        mean_v = sum(v for _, v in samples) / n
+        spread = sum((t - mean_t) ** 2 for t, _ in samples)
+        slope = sum((t - mean_t) * (v - mean_v) for t, v in samples) / spread
+        measured = -slope / max(gain, 0.3)  # command units, like Dynamics.brake
+        if measured < BRAKE_DOUBT * self.dynamics.brake:
+            self.dynamics = replace(self.dynamics, brake=max(BRAKE_SAFETY * measured, 0.05))
+            self.updates += 1
 
 
 @dataclass(frozen=True)
@@ -146,6 +296,7 @@ class Action:
     reason: str
     target: Point | None = None
     scores: dict[str, float] = field(default_factory=dict)
+    clearance_m: float | None = None
 
 
 @dataclass(frozen=True)
@@ -156,26 +307,148 @@ class Feedback:
     measured_turn: float
 
 
+def embodied_progress_reward(
+    previous: Observation, current: Observation, action: Action | None
+) -> float | None:
+    """Reward waypoint progress and heading alignment from fresh odometry only."""
+
+    if (
+        action is None
+        or action.skill == "wait"
+        or action.decision not in (Decision.EXECUTE, Decision.RESTRICT)
+        or action.motion == Twist()
+        or action.target is None
+    ):
+        return None
+    dt = current.timestamp - previous.timestamp
+    if not isfinite(dt) or not 0.01 <= dt <= DT * 1.25:
+        return None
+    target_x, target_y = action.target
+    if not all(isfinite(value) for value in (target_x, target_y)):
+        return None
+
+    before_distance = hypot(target_x - previous.pose.x, target_y - previous.pose.y)
+    after_distance = hypot(target_x - current.pose.x, target_y - current.pose.y)
+    before_bearing = atan2(target_y - previous.pose.y, target_x - previous.pose.x)
+    after_bearing = atan2(target_y - current.pose.y, target_x - current.pose.x)
+    before_heading_error = abs(wrap(before_bearing - previous.pose.heading))
+    after_heading_error = abs(wrap(after_bearing - current.pose.heading))
+    distance_progress = limit(
+        (before_distance - after_distance) / max(before_distance, 0.25), -1.0, 1.0
+    )
+    heading_progress = limit(
+        (before_heading_error - after_heading_error) / pi, -1.0, 1.0
+    )
+    return limit(0.70 * distance_progress + 0.30 * heading_progress, -1.0, 1.0)
+
+
 class MotorController:
-    def __init__(self, mode: str) -> None:
+    def __init__(
+        self,
+        mode: str,
+        gate_config: SafetyGateConfig | None = None,
+        *,
+        plasticity_enabled: bool = True,
+        predictive_clearance: bool = False,
+        dynamics: Dynamics | None = None,
+        braking_gain_floor: float = 1.0,
+        sight_m: float | None = None,
+        stop_margin_m: float = 0.0,
+        learn_braking: bool = False,
+    ) -> None:
         if mode not in MODES:
             raise ValueError(f"Unknown mode: {mode}")
+        if not isinstance(predictive_clearance, bool):
+            raise TypeError("predictive_clearance must be a boolean")
+        if dynamics is not None and not isinstance(dynamics, Dynamics):
+            raise TypeError("dynamics must be a Dynamics instance or None")
         self.mode = mode
+        # Known actuator inertia (from the platform datasheet). When set, the controller tracks
+        # its own effective velocity and only accepts motion it can still brake out of before the
+        # safety margin. None keeps the phase-1/2 assumption of an instant-response body.
+        self.dynamics = dynamics
+        if not (isfinite(braking_gain_floor) and braking_gain_floor > 0):
+            raise ValueError("braking_gain_floor must be positive and finite")
+        # The surface may have changed before the body model notices. Braking is therefore
+        # checked with at least this forward gain, so a stale low-gain model (e.g. mud) cannot
+        # hide that the body is really moving faster on firm ground.
+        self.braking_gain_floor = braking_gain_floor
+        # Free clearance the platform guarantees at the moment a hazard becomes visible (sensor
+        # range limits, occlusions). Speed is capped so the body can stop within it.
+        if sight_m is not None and not (isfinite(sight_m) and sight_m > 0):
+            raise ValueError("sight_m must be positive and finite or None")
+        self.sight_m = sight_m
+        # Distance to keep free after stopping. The safety gate hard-stops inside SAFE_MARGIN and
+        # the planner needs BUFFER_MARGIN to route, so stopping inside the margin is a dead end.
+        if not (isfinite(stop_margin_m) and stop_margin_m >= 0):
+            raise ValueError("stop_margin_m must be non-negative and finite")
+        self.stop_margin_m = stop_margin_m
+        # One-sided online braking estimate: the believed braking limit may only be lowered,
+        # because believing the body brakes harder than it does is the dangerous error.
+        if not isinstance(learn_braking, bool):
+            raise TypeError("learn_braking must be a boolean")
+        self.learn_braking = learn_braking
+        self._estimator = (
+            BrakeEstimator(dynamics) if learn_braking and dynamics is not None else None
+        )
+        self._velocity = Twist()
+        self._issued = Twist()
+        # When enabled, clearance sweeps use the motion the body model predicts the floor will
+        # produce (gain x command) instead of the raw command. Off by default so earlier
+        # published benchmark numbers stay reproducible.
+        self.predictive_clearance = predictive_clearance
         self.models = {"base": BodyModel()}
         self.zone = "base"
-        self.network = SpikeSelector()
-        self.gate = SafetyGate(SafetyGateConfig(minimum_obstacle_distance_m=SAFE_MARGIN))
+        self.network = SpikeSelector(plasticity_enabled=plasticity_enabled)
+        self.gate = SafetyGate(
+            gate_config or SafetyGateConfig(minimum_obstacle_distance_m=SAFE_MARGIN)
+        )
         self.route: tuple[Point, ...] = ()
         self._map: tuple = ()
         self._destination: Point | None = None
         self._prior: Observation | None = None
         self._applied = Twist()
+        self._last_action: Action | None = None
         self.periodic_evaluations = 0
         self.feedback: Feedback | None = None
 
     @property
     def model(self) -> BodyModel:
         return self.models[self.zone]
+
+    @property
+    def effective_motion(self) -> Twist:
+        """Velocity the body is expected to have followed during the latest tick."""
+
+        return self._issued if self.dynamics is None else self._velocity
+
+    def clearance_for(self, pose, motion: Twist, obstacles) -> float:
+        """Clearance of ``motion`` over the lookahead, plus (with known inertia) the path the
+        body still travels while braking to a stop after this tick."""
+
+        clearance = swept_clearance(pose, self.physical_motion(motion), HORIZON_S, obstacles)
+        if self.dynamics is None or not obstacles:
+            return clearance
+        gain_f, gain_t = (self.model.forward, self.model.turn) if self.predictive_clearance \
+            else (1.0, 1.0)
+        gain_f = max(gain_f, self.braking_gain_floor)
+        velocity = self.dynamics.slew(self._velocity, motion)
+        for _ in range(STOP_TICKS_MAX):
+            step = Twist(velocity.forward * gain_f, velocity.turn * gain_t)
+            clearance = min(clearance, swept_clearance(pose, step, DT, obstacles))
+            pose = pose.advance(step, DT)
+            if velocity == Twist():
+                break
+            velocity = self.dynamics.slew(velocity, Twist())
+        return clearance
+
+    def physical_motion(self, motion: Twist) -> Twist:
+        """Motion used for clearance sweeps: predicted physical motion when enabled."""
+
+        if not self.predictive_clearance:
+            return motion
+        model = self.model
+        return Twist(motion.forward * model.forward, motion.turn * model.turn)
 
     def guard(self, observation: Observation | None, now: float, decision: Action) -> Action:
         valid = (
@@ -205,7 +478,7 @@ class MotorController:
         moving = decision.motion != Twist()
         command = Command.FORWARD if moving else Command.STOP
         clearance = (
-            swept_clearance(observation.pose, decision.motion, HORIZON_S, observation.obstacles)
+            self.clearance_for(observation.pose, decision.motion, observation.obstacles)
             if fresh and moving and valid_motion
             else None
         )
@@ -224,6 +497,7 @@ class MotorController:
                 motion=Twist(),
                 decision=Decision.SAFE_STOP,
                 reason=", ".join(result.reasons),
+                clearance_m=clearance,
             )
         if clearance is not None and clearance < BUFFER_MARGIN:
             return replace(
@@ -231,16 +505,92 @@ class MotorController:
                 motion=decision.motion.scaled(self.gate.config.restricted_speed_scale),
                 decision=Decision.RESTRICT,
                 reason="reduced speed near clearance boundary",
+                clearance_m=clearance,
             )
-        return decision
+        return replace(decision, clearance_m=clearance)
 
-    def step(self, observation: Observation | None, goal: Point, now: float) -> Action:
+    def step(
+        self,
+        observation: Observation | None,
+        goal: Point,
+        now: float,
+        *,
+        intent: Command | None = None,
+        input_speed_scale: float = 1.0,
+        intent_confidence: float = 1.0,
+    ) -> Action:
+        action = self._limit_command(
+            self._decide(
+                observation,
+                goal,
+                now,
+                intent=intent,
+                input_speed_scale=input_speed_scale,
+                intent_confidence=intent_confidence,
+            )
+        )
+        self._issued = action.motion
+        if self.dynamics is not None:
+            if self._estimator is not None:
+                self._velocity = self._estimator.step(
+                    observation, self._velocity, action.motion, self.model.forward
+                )
+                self.dynamics = self._estimator.dynamics
+            else:
+                self._velocity = self.dynamics.slew(self._velocity, action.motion)
+            self._applied = self._velocity  # what the body actually followed this tick
+        return action
+
+    def speed_cap(self) -> float | None:
+        """Largest forward command that still stops within the guaranteed sight distance."""
+
+        if self.dynamics is None or self.dynamics.brake is None or self.sight_m is None:
+            return None
+        gain = max(self.model.forward, self.braking_gain_floor)
+        travel = max(self.sight_m - self.stop_margin_m, MIN_STOP_TRAVEL_M)
+        return (2 * self.dynamics.brake * travel) ** 0.5 / gain
+
+    def _limit_command(self, action: Action) -> Action:
+        cap = self.speed_cap()
+        if cap is not None and action.motion.forward > cap:
+            return replace(action, motion=action.motion.scaled(cap / action.motion.forward))
+        return action
+
+    def _decide(
+        self,
+        observation: Observation | None,
+        goal: Point,
+        now: float,
+        *,
+        intent: Command | None = None,
+        input_speed_scale: float = 1.0,
+        intent_confidence: float = 1.0,
+    ) -> Action:
         self.feedback = None
+        if not isfinite(input_speed_scale) or not 0.0 <= input_speed_scale <= 1.0:
+            self._prior = None
+            self._applied = Twist()
+            self._last_action = None
+            self.network.reset()
+            return Action(
+                "wait", Twist(), Decision.SAFE_STOP, "invalid external intent speed scale"
+            )
+
+        if not isfinite(intent_confidence) or not 0.0 <= intent_confidence <= 1.0:
+            self._prior = None
+            self._applied = Twist()
+            self._last_action = None
+            self.network.reset()
+            return Action(
+                "wait", Twist(), Decision.SAFE_STOP, "invalid EEG intent confidence"
+            )
+
         standby = Action("wait", Twist(), Decision.EXECUTE, "waiting for a usable action")
         permit = self.guard(observation, now, standby)
         if permit.decision == Decision.SAFE_STOP:
             self._prior = None
             self._applied = Twist()
+            self._last_action = None
             self.network.reset()
             return permit
         assert observation is not None
@@ -249,10 +599,28 @@ class MotorController:
             if self.zone not in self.models:
                 self.models[self.zone] = BodyModel()
             self._prior = None
-        if self._prior is not None and observation.timestamp > self._prior.timestamp:
-            self.feedback = self.model.observe(
-                self._prior, observation, self._applied, adapt=self.mode != "fixed"
+            self._last_action = None
+            self.network.discard_eligibility()
+        if intent == Command.STOP:
+            self.network.reset()
+            return self._remember(
+                observation, replace(standby, reason="external intent requested REST / HOLD")
             )
+        if self._prior is not None and observation.timestamp > self._prior.timestamp:
+            previous_observation = self._prior
+            previous_action = self._last_action
+            self.feedback = self.model.observe(
+                previous_observation, observation, self._applied, adapt=self.mode != "fixed"
+            )
+            if self.mode == "adaptive-spiking" and self.network.plasticity_enabled:
+                reward = embodied_progress_reward(
+                    previous_observation, observation, previous_action
+                )
+                if reward is None:
+                    self.network.discard_eligibility()
+                else:
+                    self.network.reinforce(reward, now)
+
         pose = observation.pose
         if hypot(goal[0] - pose.x, goal[1] - pose.y) <= 0.14:
             return self._remember(observation, replace(standby, reason="destination reached"))
@@ -271,24 +639,39 @@ class MotorController:
                 observation, replace(standby, decision=Decision.SAFE_STOP, reason="no clear route")
             )
         target = self.route[0]
-        scores, motions = self._candidates(observation, target)
+        scores, motions = self._candidates(
+            observation, target, intent, intent_confidence
+        )
         if self.mode == "adaptive-spiking":
             skill = self.network.select(scores, now)
         else:
             self.periodic_evaluations += 1
             skill = max(scores, key=scores.get)
+        applied_motion = motions[skill].scaled(input_speed_scale)
         proposed = Action(
-            skill, motions[skill], Decision.EXECUTE, f"selected {skill}", target, scores
+            skill, applied_motion, Decision.EXECUTE, f"selected {skill}", target, scores
         )
         return self._remember(observation, self.guard(observation, now, proposed))
 
     def _remember(self, observation: Observation, output: Action) -> Action:
         self._prior = observation
         self._applied = output.motion
+        if output.decision == Decision.SAFE_STOP:
+            self.network.discard_eligibility()
+            self._last_action = None
+        elif output.skill == "wait" or output.motion == Twist():
+            self.network.discard_eligibility()
+            self._last_action = output
+        else:
+            self._last_action = output
         return output
 
     def _candidates(
-        self, observation: Observation, target: Point
+        self,
+        observation: Observation,
+        target: Point,
+        intent: Command | None = None,
+        intent_confidence: float = 1.0,
     ) -> tuple[dict[str, float], dict[str, Twist]]:
         pose = observation.pose
         distance = hypot(target[0] - pose.x, target[1] - pose.y)
@@ -308,8 +691,55 @@ class MotorController:
             if drive <= 0.10:
                 continue
             motion = self.model.compensate(nominal)
-            clearance = swept_clearance(pose, motion, HORIZON_S, observation.obstacles)
+            clearance = self.clearance_for(pose, motion, observation.obstacles)
+            if self.dynamics is not None and clearance < SAFE_MARGIN:
+                # Stopping-distance governor: slow down until the body can still brake in time.
+                for scale in GOVERNOR_SCALES:
+                    slower = motion.scaled(scale)
+                    clearance = self.clearance_for(pose, slower, observation.obstacles)
+                    if clearance >= SAFE_MARGIN:
+                        motion = slower
+                        break
             if clearance >= SAFE_MARGIN:
                 scores[skill] = limit(drive - (0.13 if clearance < BUFFER_MARGIN else 0), 0.11, 1)
                 motions[skill] = motion
+
+        # EEG intent raises the priority of an available safe motion candidate.
+        preferred = {
+            Command.LEFT: ("arc_left", "pivot_left"),
+            Command.RIGHT: ("arc_right", "pivot_right"),
+            Command.FORWARD: ("advance",),
+        }.get(intent, ())
+        intent_applied = False
+        for skill in preferred:
+            if skill not in scores:
+                continue
+            if intent in (Command.LEFT, Command.RIGHT):
+                direction = 1.0 if intent == Command.LEFT else -1.0
+                nominal = motions[skill]
+                biased = Twist(
+                    nominal.forward,
+                    direction * max(abs(nominal.turn), 0.45),
+                )
+                if self.clearance_for(
+                    observation.pose, biased, observation.obstacles
+                ) < SAFE_MARGIN:
+                    scores.pop(skill, None)
+                    motions.pop(skill, None)
+                    continue
+                motions[skill] = biased
+            # The quantised EEG rate code modulates the accepted intent's motor-cell drive.
+            rate_coded_drive = 0.92 + 0.04 * intent_confidence
+            scores[skill] = max(scores[skill], rate_coded_drive)
+            intent_applied = True
+            break
+
+        if preferred:
+            # A learned weight must never turn an authorised intent into its opposite.
+            # Keep only the validated preferred candidate and the abstention channel.
+            allowed = {"wait", skill} if intent_applied else {"wait"}
+            for candidate in tuple(scores):
+                if candidate not in allowed:
+                    scores.pop(candidate)
+                    motions.pop(candidate)
         return scores, motions
