@@ -298,6 +298,7 @@ class NeuromorphicMotorNode(Node):
         self.velocity_publisher.publish(velocity)
 
         gate = self.latest_gate_result
+        feedback = self.motor.feedback
         status = String()
         status.data = json.dumps(
             {
@@ -355,6 +356,18 @@ class NeuromorphicMotorNode(Node):
                 "body_model_updates": self.motor.model.updates,
                 "body_forward_gain": self.motor.model.forward,
                 "body_turn_gain": self.motor.model.turn,
+                "body_predicted_forward_mps": (
+                    feedback.predicted_forward if feedback is not None else None
+                ),
+                "body_measured_forward_mps": (
+                    feedback.measured_forward if feedback is not None else None
+                ),
+                "body_predicted_turn_radps": (
+                    feedback.predicted_turn if feedback is not None else None
+                ),
+                "body_measured_turn_radps": (
+                    feedback.measured_turn if feedback is not None else None
+                ),
             }
         )
         self.status_publisher.publish(status)
