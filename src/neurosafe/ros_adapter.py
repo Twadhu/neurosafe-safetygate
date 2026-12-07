@@ -6,7 +6,7 @@ from math import atan2, ceil, cos, hypot, isfinite, sin, sqrt
 from pathlib import Path
 
 from .embodied.world import Pose
-from .models import Command
+from .models import Command, Prediction
 from .robot_simulator import CircleObstacle
 
 
@@ -169,6 +169,43 @@ def project_lidar_obstacles(
         )
 
     return tuple(obstacles[key] for key in sorted(obstacles))
+
+
+def parse_eeg_prediction_payload(
+    payload: object,
+    *,
+    now: float,
+    future_tolerance_s: float = 0.05,
+) -> Prediction:
+    """Parse and validate one ROS EEG message before it reaches the safety policy."""
+
+    if not isinstance(payload, dict):
+        raise ValueError("EEG prediction payload must be a JSON object")
+    if not isfinite(now) or not isfinite(future_tolerance_s) or future_tolerance_s < 0:
+        raise ValueError("EEG payload validation clock and tolerance must be finite")
+
+    try:
+        raw_probabilities = payload["probabilities"]
+        if not isinstance(raw_probabilities, dict) or not raw_probabilities:
+            raise ValueError("EEG probabilities must be a non-empty object")
+        if any(isinstance(value, bool) for value in raw_probabilities.values()):
+            raise ValueError("EEG probabilities cannot be boolean values")
+        probabilities = {
+            Command(name): float(value) for name, value in raw_probabilities.items()
+        }
+        command = Command(payload["command"])
+        created_at = float(payload["created_at"])
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("Malformed EEG prediction payload") from exc
+
+    prediction = Prediction(command, probabilities, created_at)
+    if not isfinite(created_at) or not prediction.valid:
+        raise ValueError("EEG prediction contains an invalid probability vector or timestamp")
+    if created_at > now + future_tolerance_s:
+        raise ValueError("EEG prediction timestamp is in the future")
+    if command != max(probabilities, key=probabilities.get):
+        raise ValueError("EEG command does not match the highest class probability")
+    return prediction
 
 
 def command_to_velocity(
