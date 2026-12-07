@@ -150,7 +150,7 @@ class SpikeSelector:
             return self.selected
         self.updates += 1
         self.last_update_time = now
-        self.last_events = tuple([*changes, *sorted(removed)])
+        self.last_events = (*changes, *sorted(removed))
         self.events += len(changes) + len(removed) + int(due)
         decay = exp(-(now - self.last_time) / 0.20)
         self.last_time = now
