@@ -223,3 +223,11 @@ evaluation missions starts from a fresh controller and may adapt online; its res
 modify the saved training checkpoint. This measures warm-start transfer in the same simulator,
 not generalization to unseen human participants or physical hardware. The JSON report is
 uploaded by CI. Motor memory is an experimental simulator feature, not yet a live ROS policy.
+
+
+A second validation gate uses the initial exploratory seeds as validation, not final test
+evidence. It selects a single global memory policy only when all validation missions complete
+without collisions or margin violations, mean completion time improves, and no scenario is
+more than 5% slower than cold start. Otherwise it retains cold start. A separate five-seed
+final test compares the locked choice with cold start across all five scenes (50 missions).
+The 5% tolerance is an experimental design choice, not a safety certification.
