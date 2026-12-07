@@ -186,7 +186,7 @@ def test_threshold_helpers_validate_shapes_ranges_and_probabilities():
 
 
 def test_probability_and_origin_helpers_cover_supported_forms():
-    features, labels, groups, origins = synthetic_trials(subjects=7)
+    features, labels, _groups, _origins = synthetic_trials(subjects=7)
     deps = eh._dependencies()
     model = deps["factories"]["logistic_c_0.3"]().fit(features, labels)
     probabilities = eh._class_probability(model, features[:3], 1)
