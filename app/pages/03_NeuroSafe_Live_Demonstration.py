@@ -421,6 +421,8 @@ st.caption(
     "adaptive body model → 3D Gazebo robot"
 )
 
+bridge = create_ros_bridge()
+
 with st.sidebar:
     st.header("Live connection")
     auto_refresh = st.toggle("Auto-refresh", value=True)
@@ -437,10 +439,11 @@ with st.sidebar:
     for label, topic in live_telemetry.TOPICS.items():
         st.code(f"{label}: {topic}", language=None)
     if st.button("Reconnect ROS 2", use_container_width=True):
+        if not isinstance(bridge, dict):
+            bridge.close()
         create_ros_bridge.clear()
         st.rerun()
 
-bridge = create_ros_bridge()
 if isinstance(bridge, dict):
     st.error("ROS 2 is not available in this Python environment.")
     st.write(bridge["error"])
