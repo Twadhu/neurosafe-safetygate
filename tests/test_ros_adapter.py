@@ -312,7 +312,7 @@ def test_ros_eeg_payload_parser_accepts_valid_three_class_predictions():
         (
             {
                 "command": "LEFT",
-                "probabilities": {"STOP": 0.1, "LEFT": 0.8, "RIGHT": 0.1},
+                "probabilities": {"STOP": 0.1, "LEFT": 0.7, "RIGHT": 0.1},
                 "created_at": 10.0,
             },
             ValueError,
