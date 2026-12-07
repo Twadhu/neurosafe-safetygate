@@ -26,17 +26,12 @@ from neurosafe.ros_adapter import (
 from neurosafe.safety_gate import SafetyGate, SafetyGateConfig
 
 
-GAZEBO_FOOTPRINT_LENGTH_M = 0.55  # Includes the base and the outer wheel envelope.
-GAZEBO_FOOTPRINT_WIDTH_M = 0.55
-GAZEBO_LIDAR_POINT_INFLATION_M = lidar_point_inflation_for_footprint(
-    GAZEBO_FOOTPRINT_LENGTH_M,
-    GAZEBO_FOOTPRINT_WIDTH_M,
-    RADIUS,
-)
-
-
 class NeuromorphicMotorNode(Node):
     """Use recorded EEG intent to bias a spiking embodied motor controller in Gazebo."""
+
+    # SDF footprint includes the base and the outer wheel-to-wheel envelope.
+    GAZEBO_FOOTPRINT_LENGTH_M = 0.55
+    GAZEBO_FOOTPRINT_WIDTH_M = 0.55
 
     def __init__(self) -> None:
         super().__init__("neurosafe_neuromorphic_motor")
@@ -182,10 +177,15 @@ class NeuromorphicMotorNode(Node):
     def obstacles_from_scan(self):
         if self.pose is None or self.lidar_frame is None:
             return ()
+        point_inflation = lidar_point_inflation_for_footprint(
+            self.GAZEBO_FOOTPRINT_LENGTH_M,
+            self.GAZEBO_FOOTPRINT_WIDTH_M,
+            RADIUS,
+        )
         return project_lidar_obstacles(
             self.lidar_frame,
             self.pose,
-            obstacle_radius_m=GAZEBO_LIDAR_POINT_INFLATION_M,
+            obstacle_radius_m=point_inflation,
         )
 
     def control_tick(self) -> None:
