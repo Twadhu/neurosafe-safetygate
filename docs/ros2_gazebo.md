@@ -104,6 +104,20 @@ It retains compatibility with older two-class CSV files containing `held_out_sub
 `left_probability` and `right_probability`. The older format cannot express a REST class;
 use the three-class lab export for the full EEG-to-robot demonstration.
 
+## Sensor validation and live diagnostics
+
+The ROS 2 motor node validates odometry quaternions before converting them to planar pose.
+LiDAR ingestion checks the scan metadata and requires at least half of the beams to be valid.
+Positive-infinity readings are treated as no-return beams at the sensor's maximum range;
+NaN, negative-infinity and out-of-range readings are discarded. An empty or severely corrupted
+scan causes a fail-closed stop.
+
+Every valid near-field beam is projected into the world frame using the current robot pose and
+the front-lidar offset. The projection no longer samples only a sparse subset of the scan.
+The /neurosafe/status message reports valid/total beam counts, sensor ages, EEG confidence and
+entropy, spiking events and spikes, and adaptive body-model updates. These are diagnostic
+telemetry values, not certified safety measurements.
+
 ## Scientific and safety boundary
 
 - PhysioNet cue labels are annotations from a visually cued motor-imagery task. They are not
