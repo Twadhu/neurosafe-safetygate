@@ -24,6 +24,7 @@ from .eeg_commands import (
 from .eeg_adaptation import (
     assess_eeg_window_quality,
     normalize_subjects_with_rest_baseline,
+    quality_flags_from_origins,
 )
 from .eeg_decision import decide_hierarchical_intent
 from .metrics import expected_calibration_error, multiclass_brier_score
@@ -459,17 +460,15 @@ def run_hierarchical_benchmark(
         subject_groups = subject_groups[evaluation_mask]
         origins = [origin for index, origin in enumerate(origins) if evaluation_mask[index]]
         feature_profile = f"{feature_profile} + REST-baseline-calibrated"
-    if x.ndim != 2 or x.shape[0] == 0 or not np.isfinite(x).all():
-        raise ValueError("features must be a finite two-dimensional matrix")
+    if x.ndim != 2 or x.shape[0] == 0:
+        raise ValueError("features must be a two-dimensional matrix")
     if y.shape != (len(x),) or subject_groups.shape != y.shape or len(origins) != len(y):
         raise ValueError("features, labels, groups and origins must have equal trial counts")
-    quality_flags = np.asarray(
-        [
-            bool(_origin_fields(origin).get("signal_quality_ok", True))
-            for origin in origins
-        ],
-        dtype=bool,
-    )
+    quality_flags = quality_flags_from_origins(origins)
+    x = x.copy()
+    x[~quality_flags] = 0.0
+    if not np.isfinite(x).all():
+        raise ValueError("quality-approved features must contain only finite values")
     if set(np.unique(y)) != set(CLASSES):
         raise ValueError("the hierarchical decoder requires labels 0=REST, 1=LEFT, 2=RIGHT")
     if len(class_names) != 3:
