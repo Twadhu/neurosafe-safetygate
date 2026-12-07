@@ -11,6 +11,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .eeg_adaptation import assess_eeg_window_quality
+
 
 @dataclass(frozen=True)
 class Task:
@@ -178,11 +180,15 @@ def load_multiscale_command_features(subjects, task: Task, data_dir: Path):
                 features.append(vector)
                 labels.append(label)
                 groups.append(subject)
+                quality = assess_eeg_window_quality(
+                    samples[selected_indices, start:stop]
+                )
                 origins.append(
                     {
                         "participant": subject,
                         "run": int(run),
                         "start_sample": int(start),
+                        **quality,
                     }
                 )
 
