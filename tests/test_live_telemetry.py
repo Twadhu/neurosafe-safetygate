@@ -130,6 +130,24 @@ def test_live_telemetry_buffer_collects_lidar_odometry_and_velocity():
     assert {"scan", "odometry", "cmd_vel"} <= set(snapshot["ages_s"])
 
 
+def test_ros_string_message_callbacks_forward_the_message_data():
+    buffer = LiveTelemetryBuffer()
+    buffer.on_eeg_message(
+        SimpleNamespace(
+            data=json.dumps(
+                {"command": "RIGHT", "probabilities": {"STOP": 0.1, "LEFT": 0.1, "RIGHT": 0.8}}
+            )
+        )
+    )
+    buffer.on_status_message(
+        SimpleNamespace(data=json.dumps({"motor_skill": "arc_right", "spikes": 7}))
+    )
+    snapshot = buffer.snapshot()
+    assert snapshot["eeg"]["command"] == "RIGHT"
+    assert snapshot["status"]["motor_skill"] == "arc_right"
+    assert snapshot["history"][-1]["spikes"] == pytest.approx(7)
+
+
 def test_live_telemetry_buffer_rejects_bad_messages_without_crashing():
     buffer = LiveTelemetryBuffer()
     buffer.update_eeg_json("{not-json")
