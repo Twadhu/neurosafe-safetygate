@@ -187,20 +187,12 @@ class NeuromorphicMotorNode(Node):
             or self.odom_received_at is None
             or self.scan_received_at is None
         ):
-            self.intent = Command.STOP
-            self.intent_speed_scale = 0.0
-            self.latest_gate_result = None
-            self.latest_gate_error = "waiting_for_robot_sensors"
             action = self.motor.step(None, self.goal, now, intent=Command.STOP)
             self.publish_action(action, "waiting_for_robot_sensors")
             return
 
         observation_time = min(self.odom_received_at, self.scan_received_at)
         if now - observation_time > 0.31:
-            self.intent = Command.STOP
-            self.intent_speed_scale = 0.0
-            self.latest_gate_result = None
-            self.latest_gate_error = "stale_robot_sensors"
             action = self.motor.step(None, self.goal, now, intent=Command.STOP)
             self.publish_action(action, "stale_robot_sensors")
             return
