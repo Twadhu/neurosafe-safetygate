@@ -329,3 +329,32 @@ def test_blocked_eeg_direction_holds_instead_of_choosing_an_unrelated_motion(mon
     )
     assert scores == {"wait": 0.10}
     assert motions == {"wait": Twist()}
+
+
+
+def test_spiking_controller_learns_from_measured_waypoint_progress():
+    controller = MotorController("adaptive-spiking")
+    initial = Observation(0.0, Pose(0, 0, 0), ())
+    first = controller.step(initial, DESTINATION, 0.0)
+    assert first.skill == "advance"
+    before = controller.network.plasticity.weights["advance"]
+
+    moved = replace(initial, timestamp=DT, pose=Pose(0.05, 0, 0))
+    controller.step(moved, DESTINATION, DT)
+
+    assert controller.network.plasticity.last_reward is not None
+    assert controller.network.plasticity.last_reward > 0
+    assert controller.network.plasticity.weights["advance"] > before
+
+
+def test_spiking_controller_discards_learning_trace_when_safety_stops():
+    controller = MotorController("adaptive-spiking")
+    initial = Observation(0.0, Pose(0, 0, 0), ())
+    controller.step(initial, DESTINATION, 0.0)
+    before = dict(controller.network.plasticity.weights)
+
+    stopped = controller.step(None, DESTINATION, DT)
+
+    assert stopped.decision == Decision.SAFE_STOP
+    assert controller.network.plasticity.weights == before
+    assert not any(controller.network.plasticity.eligibility.values())
