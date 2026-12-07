@@ -302,6 +302,29 @@ def test_hierarchical_benchmark_trains_tests_and_saves_models(tmp_path):
     assert len(result["confusion_matrices"]["hierarchical"]) == 3
 
 
+def test_low_quality_trials_are_excluded_from_fit_and_forced_to_hold(tmp_path):
+    pytest.importorskip("sklearn")
+    pytest.importorskip("joblib")
+    features, labels, groups, origins = synthetic_trials(subjects=8)
+    for index, origin in enumerate(origins):
+        if origin["cue"] == 1 and origin["trial"] == 0:
+            origin["signal_quality_ok"] = False
+            origin["bad_channel_fraction"] = 0.5
+        else:
+            origin["signal_quality_ok"] = True
+    result = eh.run_hierarchical_benchmark(
+        features,
+        labels,
+        groups,
+        origins,
+        tmp_path,
+        dataset="synthetic quality fixture",
+        task="REST_LEFT_RIGHT",
+    )
+    assert result["decision_reason_counts"]["signal_quality_rejected"] == 8
+    assert sum(result["decision_reason_counts"].values()) == len(labels)
+
+
 def test_hierarchical_benchmark_supports_rest_baseline_adaptation(tmp_path):
     pytest.importorskip("sklearn")
     pytest.importorskip("joblib")
