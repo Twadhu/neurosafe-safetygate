@@ -188,3 +188,18 @@ neurosafe embodied-ablation --scene delivery --seed 42 \
 The paired report includes completion time, goal error, collisions, safety stops, plasticity
 updates and final motor-skill weights. It is a simulator-only ablation, not a real-EEG or
 physical-robot performance claim.
+
+
+### Expanded evaluation and safety invariants
+
+CI now compares 100 simulated missions (50 matched pairs) across all five scenes and ten
+fixed seeds. The paired report separates completion, safety outcomes and completion-time
+differences for jointly completed pairs. Learned weights cannot override an accepted EEG
+direction; confirmed HOLD cancels pending credit before learning.
+
+The [30-participant PhysioNet study workflow](.github/workflows/eeg-generalization-study.yml)
+runs a separate recorded EEG evaluation with five confirmed REST calibration trials per
+participant and disjoint participant roles. Both decoder policies HOLD on rejected windows,
+and exported research models fit only quality-approved trials. Results must be inspected
+from the completed Actions run; the workflow itself is not evidence of accuracy or live
+headset integration.
