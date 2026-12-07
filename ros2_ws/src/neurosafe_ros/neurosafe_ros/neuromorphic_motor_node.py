@@ -18,6 +18,7 @@ from neurosafe.embodied.world import RADIUS, Observation, Pose
 from neurosafe.models import Command, Prediction, RobotContext
 from neurosafe.ros_adapter import (
     LidarFrame,
+    lidar_point_inflation_for_footprint,
     parse_lidar_frame,
     pose_from_quaternion,
     project_lidar_obstacles,
@@ -28,8 +29,10 @@ from neurosafe.safety_gate import SafetyGate, SafetyGateConfig
 # SDF footprint includes the 0.55 m wheel-to-wheel envelope, not only the base_link box.
 GAZEBO_FOOTPRINT_LENGTH_M = 0.55
 GAZEBO_FOOTPRINT_WIDTH_M = 0.55
-GAZEBO_LIDAR_POINT_INFLATION_M = (
-    math.hypot(GAZEBO_FOOTPRINT_LENGTH_M / 2, GAZEBO_FOOTPRINT_WIDTH_M / 2) - RADIUS
+GAZEBO_LIDAR_POINT_INFLATION_M = lidar_point_inflation_for_footprint(
+    GAZEBO_FOOTPRINT_LENGTH_M,
+    GAZEBO_FOOTPRINT_WIDTH_M,
+    RADIUS,
 )
 
 
