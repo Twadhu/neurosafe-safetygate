@@ -81,6 +81,7 @@ class NeuromorphicMotorNode(Node):
         self.emergency_stop = False
         self.intent = Command.STOP
         self.intent_speed_scale = 0.0
+        self.intent_rate_code = 0.0
         self.intent_received_at: float | None = None
         self.latest_prediction: Prediction | None = None
         self.latest_gate_result = None
@@ -153,6 +154,7 @@ class NeuromorphicMotorNode(Node):
         if self.emergency_stop:
             self.intent = Command.STOP
             self.intent_speed_scale = 0.0
+            self.intent_rate_code = 0.0
             self.publish_stop("emergency_stop_active")
 
     def on_prediction(self, message: String) -> None:
@@ -162,6 +164,7 @@ class NeuromorphicMotorNode(Node):
         except (TypeError, ValueError) as exc:
             self.intent = Command.STOP
             self.intent_speed_scale = 0.0
+            self.intent_rate_code = 0.0
             self.intent_received_at = time.monotonic()
             self.latest_prediction = None
             self.latest_gate_result = None
@@ -213,6 +216,7 @@ class NeuromorphicMotorNode(Node):
                 reason = "waiting_for_robot_sensors"
             self.intent = Command.STOP
             self.intent_speed_scale = 0.0
+            self.intent_rate_code = 0.0
             self.latest_gate_result = None
             action = self.motor.step(None, self.goal, now, intent=Command.STOP)
             self.publish_action(action, reason)
@@ -222,6 +226,7 @@ class NeuromorphicMotorNode(Node):
         if now - observation_time > 0.31:
             self.intent = Command.STOP
             self.intent_speed_scale = 0.0
+            self.intent_rate_code = 0.0
             self.latest_gate_result = None
             action = self.motor.step(None, self.goal, now, intent=Command.STOP)
             self.publish_action(action, "stale_robot_sensors")
@@ -232,6 +237,7 @@ class NeuromorphicMotorNode(Node):
         except ValueError as exc:
             self.intent = Command.STOP
             self.intent_speed_scale = 0.0
+            self.intent_rate_code = 0.0
             self.latest_gate_result = None
             self.latest_gate_error = f"invalid_lidar_geometry: {exc}"
             action = self.motor.step(None, self.goal, now, intent=Command.STOP)
@@ -271,12 +277,19 @@ class NeuromorphicMotorNode(Node):
 
         self.intent = intent
         self.intent_speed_scale = speed_scale
+        self.intent_rate_code = 0.0
+        if self.latest_prediction is not None and intent in (Command.LEFT, Command.RIGHT):
+            rate_code = rate_code_probabilities(self.latest_prediction.probabilities)
+            self.intent_rate_code = (
+                float(rate_code[intent.value]["event_count"]) / 12.0
+            )
         action = self.motor.step(
             observation,
             self.goal,
             now,
             intent=intent,
             input_speed_scale=speed_scale,
+            intent_confidence=self.intent_rate_code,
         )
         self.publish_action(
             action,
@@ -311,6 +324,7 @@ class NeuromorphicMotorNode(Node):
             "input_command": prediction.command.value if prediction is not None else "WAITING",
             "input_probabilities": serialised_probabilities,
             "input_rate_code": rate_code_probabilities(probabilities),
+            "gated_intent_rate": self.intent_rate_code,
             "candidate_scores": candidate_scores,
             "encoded_candidate_levels": dict(network.encoded),
             "membrane_potentials": dict(network.potential),
@@ -423,6 +437,7 @@ class NeuromorphicMotorNode(Node):
         self.status_publisher.publish(status)
 
     def publish_stop(self, reason: str) -> None:
+        self.intent_rate_code = 0.0
         self.velocity_publisher.publish(RosTwist())
         status = String()
         status.data = json.dumps(
