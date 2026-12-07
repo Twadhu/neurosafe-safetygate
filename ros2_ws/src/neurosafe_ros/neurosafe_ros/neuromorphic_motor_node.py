@@ -18,6 +18,7 @@ from neurosafe.embodied.world import RADIUS, Observation, Pose
 from neurosafe.models import Command, Prediction, RobotContext
 from neurosafe.ros_adapter import (
     LidarFrame,
+    actuation_gain_region,
     lidar_point_inflation_for_footprint,
     parse_eeg_prediction_payload,
     parse_lidar_frame,
@@ -40,6 +41,10 @@ class NeuromorphicMotorNode(Node):
         self.declare_parameter("goal_x", 4.8)
         self.declare_parameter("goal_y", 0.0)
         self.declare_parameter("control_period_seconds", 0.1)
+        self.declare_parameter("low_gain_start_x", 1.2)
+        self.declare_parameter("low_gain_end_x", 3.55)
+        self.declare_parameter("low_gain_forward_scale", 0.63)
+        self.declare_parameter("low_gain_turn_scale", 0.68)
 
         config_path = Path(str(self.get_parameter("config_path").value))
         try:
@@ -53,6 +58,20 @@ class NeuromorphicMotorNode(Node):
         self.goal = (
             float(self.get_parameter("goal_x").value),
             float(self.get_parameter("goal_y").value),
+        )
+        self.low_gain_start_x = float(self.get_parameter("low_gain_start_x").value)
+        self.low_gain_end_x = float(self.get_parameter("low_gain_end_x").value)
+        self.low_gain_forward_scale = float(
+            self.get_parameter("low_gain_forward_scale").value
+        )
+        self.low_gain_turn_scale = float(self.get_parameter("low_gain_turn_scale").value)
+        # Validate all disturbance settings during startup, not in the control callback.
+        actuation_gain_region(
+            self.low_gain_start_x,
+            self.low_gain_start_x,
+            self.low_gain_end_x,
+            self.low_gain_forward_scale,
+            self.low_gain_turn_scale,
         )
         self.pose: Pose | None = None
         self.lidar_frame: LidarFrame | None = None
@@ -219,12 +238,19 @@ class NeuromorphicMotorNode(Node):
             self.publish_action(action, self.latest_gate_error)
             return
 
+        floor_zone, plant_forward_scale, plant_turn_scale = actuation_gain_region(
+            self.pose.x,
+            self.low_gain_start_x,
+            self.low_gain_end_x,
+            self.low_gain_forward_scale,
+            self.low_gain_turn_scale,
+        )
         observation = Observation(
             timestamp=observation_time,
             pose=self.pose,
             obstacles=obstacles,
             emergency_stop=self.emergency_stop,
-            floor_zone="base",
+            floor_zone=floor_zone,
         )
 
         timeout = self.input_gate.config.command_timeout_ms / 1000.0
@@ -252,12 +278,23 @@ class NeuromorphicMotorNode(Node):
             intent=intent,
             input_speed_scale=speed_scale,
         )
-        self.publish_action(action)
+        self.publish_action(
+            action,
+            plant_forward_scale=plant_forward_scale,
+            plant_turn_scale=plant_turn_scale,
+        )
 
-    def publish_action(self, action, reason_override: str = "") -> None:
+    def publish_action(
+        self,
+        action,
+        reason_override: str = "",
+        *,
+        plant_forward_scale: float = 1.0,
+        plant_turn_scale: float = 1.0,
+    ) -> None:
         velocity = RosTwist()
-        velocity.linear.x = float(action.motion.forward)
-        velocity.angular.z = float(action.motion.turn)
+        velocity.linear.x = float(action.motion.forward * plant_forward_scale)
+        velocity.angular.z = float(action.motion.turn * plant_turn_scale)
         self.velocity_publisher.publish(velocity)
 
         gate = self.latest_gate_result
@@ -284,6 +321,9 @@ class NeuromorphicMotorNode(Node):
                 "linear_x_mps": velocity.linear.x,
                 "angular_z_radps": velocity.angular.z,
                 "input_speed_scale": self.intent_speed_scale,
+                "plant_forward_scale": plant_forward_scale,
+                "plant_turn_scale": plant_turn_scale,
+                "body_zone": self.motor.zone,
                 "closest_obstacle_m": self.closest_obstacle,
                 "lidar_valid_beams": (
                     self.lidar_frame.valid_beams if self.lidar_frame is not None else 0
