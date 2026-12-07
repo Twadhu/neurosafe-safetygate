@@ -35,7 +35,7 @@ def test_rest_baseline_adapter_requires_valid_calibration_data():
         RestBaselineAdapter().fit(np.full((5, 3), np.nan))
     with pytest.raises(ValueError, match="two-dimensional"):
         RestBaselineAdapter().fit(np.ones(10))
-    with pytest.raises(ValueError, match="must be fitted"):
+    with pytest.raises(RuntimeError, match="must be fitted"):
         RestBaselineAdapter().transform(np.ones(3))
 
 
