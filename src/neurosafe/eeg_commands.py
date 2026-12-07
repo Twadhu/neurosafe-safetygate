@@ -166,7 +166,7 @@ def load_multiscale_command_features(subjects, task: Task, data_dir: Path):
                 edges = np.linspace(start, stop, MULTISCALE_WINDOWS + 1, dtype=int)
                 vector = []
                 for filtered in filtered_bands:
-                    for segment_start, segment_stop in zip(edges[:-1], edges[1:], strict=True):
+                    for segment_start, segment_stop in itertools.pairwise(edges):
                         segment = filtered[:, segment_start:segment_stop]
                         log_variance = np.log(np.var(segment, axis=-1) + 1e-20)
                         vector.extend(log_variance[selected_indices].tolist())
