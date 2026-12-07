@@ -957,7 +957,7 @@ def live_dashboard() -> None:
     eeg_history = snapshot.get("eeg_history", [])
 
     status_age = ages.get("status")
-    required_streams = ("status", "scan", "odometry")
+    required_streams = ("eeg", "status", "scan", "odometry", "cmd_vel")
     stale_streams = [
         key for key in required_streams
         if ages.get(key) is None or ages[key] > stale_after
