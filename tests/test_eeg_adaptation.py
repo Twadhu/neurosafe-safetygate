@@ -3,6 +3,7 @@ import pytest
 
 from neurosafe.eeg_adaptation import (
     RestBaselineAdapter,
+    assess_eeg_window_quality,
     normalize_subjects_with_rest_baseline,
 )
 
@@ -179,3 +180,70 @@ def test_subject_normalization_requires_aligned_data_and_valid_budget():
             [{} for _ in range(6)],
             rest_trials_per_subject=4,
         )
+
+
+
+def test_signal_quality_screen_detects_flatline_and_high_amplitude_channels():
+    time = np.linspace(0.0, 1.0, 500)
+    clean = 10e-6 * np.sin(2 * np.pi * 10 * time)
+    epochs = np.tile(clean, (8, 1))
+    epochs[0] = 0.0
+    epochs[1] = 500e-6 * np.sin(2 * np.pi * 10 * time)
+
+    accepted = assess_eeg_window_quality(
+        epochs, maximum_bad_channel_fraction=0.25
+    )
+    assert accepted["signal_quality_ok"]
+    assert accepted["bad_channel_count"] == 2
+
+    epochs[2] = 600e-6 * np.sin(2 * np.pi * 10 * time)
+    rejected = assess_eeg_window_quality(
+        epochs, maximum_bad_channel_fraction=0.25
+    )
+    assert not rejected["signal_quality_ok"]
+    assert rejected["signal_quality_reason"] == "too_many_flat_or_high_amplitude_channels"
+
+
+def test_signal_quality_screen_fails_closed_on_non_finite_samples():
+    epoch = np.ones((8, 100), dtype=float) * 10e-6
+    epoch[0, 10] = np.nan
+    result = assess_eeg_window_quality(epoch)
+    assert not result["signal_quality_ok"]
+    assert result["signal_quality_reason"] == "non_finite_samples"
+    assert result["bad_channel_fraction"] == 1.0
+
+
+def test_signal_quality_screen_rejects_invalid_window_and_limits():
+    with pytest.raises(ValueError, match="shape"):
+        assess_eeg_window_quality(np.ones(100))
+    with pytest.raises(ValueError, match="peak-to-peak limits"):
+        assess_eeg_window_quality(np.ones((8, 100)), minimum_peak_to_peak_uv=250)
+    with pytest.raises(ValueError, match="maximum_bad_channel_fraction"):
+        assess_eeg_window_quality(np.ones((8, 100)), maximum_bad_channel_fraction=1.5)
+
+
+def test_rest_baseline_ignores_quality_rejected_calibration_trials():
+    features = np.asarray(
+        [
+            [1.0, 2.0],
+            [2.0, 3.0],
+            [3.0, 4.0],
+            [4.0, 5.0],
+            [5.0, 6.0],
+            [1000.0, 1000.0],
+            [8.0, 9.0],
+        ]
+    )
+    labels = np.asarray([0, 0, 0, 0, 0, 0, 1])
+    groups = np.ones(7, dtype=int)
+    origins = [
+        {"trial_index": index, "signal_quality_ok": index != 5}
+        for index in range(7)
+    ]
+    normalized, evaluation_mask, metadata = normalize_subjects_with_rest_baseline(
+        features, labels, groups, origins, rest_trials_per_subject=5
+    )
+    assert np.allclose(np.median(normalized[:5], axis=0), 0.0, atol=1e-8)
+    assert not evaluation_mask[:5].any()
+    assert evaluation_mask[5]
+    assert metadata["calibration_trials_excluded"] == 5
