@@ -86,8 +86,9 @@ python -m streamlit run app/embodied_simulator.py
 ```
 
 Select **NeuroSafe Live Demonstration** in the page navigation. It visualises the recorded
-EEG probabilities as rate-coded software input events, the actual six skill-neuron states of
-the SpikeSelector, the fired/selected motor cell, both independent SafetyGate decisions,
+EEG probabilities as rate-coded software input events that modulate the gate-approved motor
+candidate drive, the actual six skill-neuron states of the SpikeSelector, the fired/selected
+motor cell, both independent SafetyGate decisions,
 and the robot's odometry-synchronised 3D motion with live LiDAR obstacle returns. Its learning
 tab compares body-model gains before, inside and after the low-gain disturbance zone, alongside
 predicted-versus-measured motion. The 3D digital twin is reconstructed from Gazebo world
