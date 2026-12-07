@@ -122,6 +122,21 @@ The /neurosafe/status message reports valid/total beam counts, sensor ages, EEG 
 entropy, spiking events and spikes, and adaptive body-model updates. These are diagnostic
 telemetry values, not certified safety measurements.
 
+Inspect the live diagnostics from another terminal:
+
+```bash
+ros2 topic echo /neurosafe/status
+ros2 topic hz /scan
+ros2 topic echo /cmd_vel
+```
+
+Test the independent emergency stop, then release it:
+
+```bash
+ros2 topic pub --once /neurosafe/emergency_stop std_msgs/msg/Bool "{data: true}"
+ros2 topic pub --once /neurosafe/emergency_stop std_msgs/msg/Bool "{data: false}"
+```
+
 ## Scientific and safety boundary
 
 - PhysioNet cue labels are annotations from a visually cued motor-imagery task. They are not
