@@ -41,8 +41,9 @@ app's page navigation to test the command-safety layer independently of the deli
 - Train a hierarchical EEG decoder that first detects REST versus movement, then selects LEFT
   versus RIGHT. Model selection and threshold calibration use separate participants, with a
   single-stage reference evaluated on the same held-out people.
-- Personalize the feature baseline using a short REST calibration block, then track slow baseline
-  drift only during externally confirmed, quality-checked REST periods.
+- Personalize the feature baseline using a short REST calibration block, track slow baseline
+  drift only during externally confirmed, quality-checked REST periods, and reject grossly
+  corrupted EEG windows before model fitting or movement decisions.
 
 The lab adds an independent directional veto: if local robot sensors mark a direction as blocked,
 SafetyGate rejects a command in that direction even when the prediction confidence is high.
