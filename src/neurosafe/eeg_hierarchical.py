@@ -32,7 +32,6 @@ def _dependencies():
     try:
         import joblib
         from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
-        from sklearn.ensemble import ExtraTreesClassifier
         from sklearn.linear_model import LogisticRegression
         from sklearn.metrics import balanced_accuracy_score, confusion_matrix, f1_score
         from sklearn.pipeline import make_pipeline
@@ -74,14 +73,6 @@ def _dependencies():
         ),
         "shrinkage_lda": lambda: scaled(
             LinearDiscriminantAnalysis(solver="lsqr", shrinkage="auto")
-        ),
-        "extra_trees": lambda: ExtraTreesClassifier(
-            n_estimators=240,
-            max_features="sqrt",
-            min_samples_leaf=2,
-            class_weight="balanced",
-            random_state=42,
-            n_jobs=1,
         ),
     }
     return {
@@ -210,14 +201,6 @@ def _class_probability(model, x: np.ndarray, label: int) -> np.ndarray:
     if label not in classes:
         raise ValueError(f"Fitted EEG model does not contain class {label}")
     return model.predict_proba(x)[:, classes.index(label)]
-
-
-def _participant_means(values: np.ndarray, groups: np.ndarray) -> list[float]:
-    return [
-        float(np.mean(values[groups == subject]))
-        for subject in np.unique(groups)
-        if np.any(groups == subject)
-    ]
 
 
 def select_motion_threshold(
