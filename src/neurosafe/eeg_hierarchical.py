@@ -1,0 +1,791 @@
+"""Hierarchical, participant-disjoint EEG training and evaluation.
+
+The decoder first detects REST versus movement, then decodes LEFT versus RIGHT.
+Model selection, threshold calibration and final testing use disjoint participants.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+from collections import Counter, defaultdict
+from pathlib import Path
+from typing import Iterable, Mapping, Sequence
+
+import numpy as np
+
+from .eeg_commands import (
+    MULTISCALE_BANDS_HZ,
+    MULTISCALE_WINDOWS,
+    TASKS,
+    load_multiscale_command_features,
+)
+from .metrics import expected_calibration_error, multiclass_brier_score
+
+CLASSES = (0, 1, 2)
+DEFAULT_FALSE_MOTION_LIMIT = 0.10
+DEFAULT_WRONG_DIRECTION_LIMIT = 0.20
+THRESHOLD_GRID = tuple(np.linspace(0.0, 1.0, 101)) + (1.01,)
+
+
+def _dependencies():
+    try:
+        import joblib
+        from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
+        from sklearn.ensemble import ExtraTreesClassifier
+        from sklearn.linear_model import LogisticRegression
+        from sklearn.metrics import balanced_accuracy_score, confusion_matrix, f1_score
+        from sklearn.pipeline import make_pipeline
+        from sklearn.preprocessing import StandardScaler
+        from sklearn.svm import SVC
+    except ImportError as exc:
+        raise RuntimeError(
+            "EEG research dependencies are missing. Run: pip install -e '.[eeg]'"
+        ) from exc
+
+    def scaled(estimator):
+        return make_pipeline(StandardScaler(), estimator)
+
+    factories = {
+        "logistic_c_0.03": lambda: scaled(
+            LogisticRegression(
+                C=0.03, class_weight="balanced", max_iter=3000, random_state=42
+            )
+        ),
+        "logistic_c_0.3": lambda: scaled(
+            LogisticRegression(
+                C=0.3, class_weight="balanced", max_iter=3000, random_state=42
+            )
+        ),
+        "logistic_c_3": lambda: scaled(
+            LogisticRegression(
+                C=3.0, class_weight="balanced", max_iter=3000, random_state=42
+            )
+        ),
+        "rbf_svc_c_1": lambda: scaled(
+            SVC(
+                C=1.0,
+                kernel="rbf",
+                gamma="scale",
+                class_weight="balanced",
+                probability=True,
+                random_state=42,
+            )
+        ),
+        "shrinkage_lda": lambda: scaled(
+            LinearDiscriminantAnalysis(solver="lsqr", shrinkage="auto")
+        ),
+        "extra_trees": lambda: ExtraTreesClassifier(
+            n_estimators=240,
+            max_features="sqrt",
+            min_samples_leaf=2,
+            class_weight="balanced",
+            random_state=42,
+            n_jobs=1,
+        ),
+    }
+    return {
+        "joblib": joblib,
+        "balanced_accuracy_score": balanced_accuracy_score,
+        "confusion_matrix": confusion_matrix,
+        "f1_score": f1_score,
+        "factories": factories,
+    }
+
+
+def extract_multiscale_epoch_features(
+    epochs: np.ndarray,
+    sampling_rate_hz: float,
+    channel_names: Sequence[str] | None = None,
+) -> np.ndarray:
+    """Create multi-band, three-window log-variance features from EEG epochs.
+
+    Filtering is performed within each epoch. For continuous PhysioNet runs,
+    prefer load_multiscale_command_features, which filters before epoching.
+    """
+
+    from scipy.signal import butter, sosfiltfilt
+
+    values = np.asarray(epochs, dtype=float)
+    if values.ndim != 3 or values.shape[0] == 0 or values.shape[1] == 0:
+        raise ValueError("epochs must have shape (trials, channels, samples)")
+    if not np.isfinite(values).all():
+        raise ValueError("epochs must contain only finite values")
+    if not np.isfinite(sampling_rate_hz) or sampling_rate_hz <= 60.0:
+        raise ValueError("sampling_rate_hz must be finite and greater than 60 Hz")
+    if values.shape[-1] < 90:
+        raise ValueError("each epoch must contain at least 90 samples")
+    if channel_names is not None and len(channel_names) != values.shape[1]:
+        raise ValueError("channel_names must match the epoch channel dimension")
+
+    edges = np.linspace(0, values.shape[-1], MULTISCALE_WINDOWS + 1, dtype=int)
+    feature_blocks = []
+    for low, high in MULTISCALE_BANDS_HZ:
+        sos = butter(
+            4,
+            (low, high),
+            btype="bandpass",
+            fs=sampling_rate_hz,
+            output="sos",
+        )
+        filtered = sosfiltfilt(sos, values, axis=-1)
+        for start, stop in zip(edges[:-1], edges[1:], strict=True):
+            if stop - start < 20:
+                raise ValueError("temporal windows must contain at least 20 samples")
+            log_variance = np.log(np.var(filtered[:, :, start:stop], axis=-1) + 1e-20)
+            feature_blocks.append(log_variance)
+
+            if channel_names is not None:
+                indices = {str(name).upper(): i for i, name in enumerate(channel_names)}
+                for left, right in (("C3", "C4"), ("FC3", "FC4"), ("CP3", "CP4")):
+                    if left in indices and right in indices:
+                        feature_blocks.append(
+                            (log_variance[:, indices[left]] - log_variance[:, indices[right]])[
+                                :, None
+                            ]
+                        )
+
+    return np.concatenate(feature_blocks, axis=1)
+
+
+def _subject_roles(groups: np.ndarray):
+    """Yield fit, model-selection, calibration and test masks with disjoint people."""
+
+    subjects = sorted(int(value) for value in np.unique(groups))
+    if len(subjects) < 7:
+        raise ValueError(
+            "Hierarchical EEG evaluation requires at least seven participants "
+            "for fit, model-selection, calibration and test roles"
+        )
+    for index, held_out in enumerate(subjects):
+        selection_ids = {
+            subjects[(index + 1) % len(subjects)],
+            subjects[(index + 2) % len(subjects)],
+        }
+        calibration_id = subjects[(index + 3) % len(subjects)]
+        fit_ids = set(subjects) - selection_ids - {calibration_id, held_out}
+        masks = (
+            np.isin(groups, list(fit_ids)),
+            np.isin(groups, list(selection_ids)),
+            groups == calibration_id,
+            groups == held_out,
+        )
+        if not np.all(np.sum(np.stack(masks).astype(int), axis=0) == 1):
+            raise AssertionError("Participant roles must partition every trial exactly once")
+        yield masks, held_out, tuple(sorted(selection_ids)), calibration_id, tuple(sorted(fit_ids))
+
+
+def _select_model(
+    factories,
+    x_fit: np.ndarray,
+    y_fit: np.ndarray,
+    x_validation: np.ndarray,
+    y_validation: np.ndarray,
+    validation_groups: np.ndarray,
+    balanced_accuracy_score,
+) -> tuple[str, float]:
+    validation_subjects = np.unique(validation_groups)
+    results = []
+    for name, factory in factories.items():
+        model = factory()
+        model.fit(x_fit, y_fit)
+        predicted = model.predict(x_validation)
+        participant_scores = []
+        for subject in validation_subjects:
+            mask = validation_groups == subject
+            if len(np.unique(y_validation[mask])) < 2:
+                raise ValueError(
+                    f"Model-selection participant {subject} is missing a required class"
+                )
+            participant_scores.append(
+                float(balanced_accuracy_score(y_validation[mask], predicted[mask]))
+            )
+        results.append((float(np.mean(participant_scores)), name))
+    score, name = max(results, key=lambda item: (item[0], item[1]))
+    return name, score
+
+
+def _class_probability(model, x: np.ndarray, label: int) -> np.ndarray:
+    classes = [int(value) for value in model.classes_]
+    if label not in classes:
+        raise ValueError(f"Fitted EEG model does not contain class {label}")
+    return model.predict_proba(x)[:, classes.index(label)]
+
+
+def _participant_means(values: np.ndarray, groups: np.ndarray) -> list[float]:
+    return [
+        float(np.mean(values[groups == subject]))
+        for subject in np.unique(groups)
+        if np.any(groups == subject)
+    ]
+
+
+def select_motion_threshold(
+    truths: np.ndarray,
+    motion_probabilities: np.ndarray,
+    groups: np.ndarray,
+    maximum_false_motion_rate: float = DEFAULT_FALSE_MOTION_LIMIT,
+) -> float:
+    """Maximise accepted movement recall under a participant-balanced REST false-motion cap."""
+
+    y = np.asarray(truths, dtype=int)
+    probability = np.asarray(motion_probabilities, dtype=float)
+    group_ids = np.asarray(groups)
+    if y.ndim != 1 or probability.shape != y.shape or group_ids.shape != y.shape or not len(y):
+        raise ValueError("truths, probabilities and groups must be non-empty aligned vectors")
+    if not np.isfinite(probability).all() or np.any((probability < 0) | (probability > 1)):
+        raise ValueError("motion probabilities must be finite values in [0, 1]")
+    if not 0 <= maximum_false_motion_rate <= 1:
+        raise ValueError("maximum_false_motion_rate must be in [0, 1]")
+    if not np.any(y == 0) or not np.any(y != 0):
+        raise ValueError("calibration data must contain REST and movement trials")
+
+    candidates = []
+    for threshold in THRESHOLD_GRID:
+        accepted = probability >= threshold
+        false_rates, recalls = [], []
+        for subject in np.unique(group_ids):
+            mask = group_ids == subject
+            rest = mask & (y == 0)
+            motion = mask & (y != 0)
+            if np.any(rest) and np.any(motion):
+                false_rates.append(float(np.mean(accepted[rest])))
+                recalls.append(float(np.mean(accepted[motion])))
+        if not false_rates or not recalls:
+            raise ValueError("each calibration participant must contain REST and movement")
+        false_rate = float(np.mean(false_rates))
+        recall = float(np.mean(recalls))
+        if false_rate <= maximum_false_motion_rate:
+            candidates.append((recall, -false_rate, threshold))
+    return float(max(candidates)[2]) if candidates else 1.01
+
+
+def select_direction_threshold(
+    truths: np.ndarray,
+    probabilities: np.ndarray,
+    groups: np.ndarray,
+    maximum_wrong_direction_rate: float = DEFAULT_WRONG_DIRECTION_LIMIT,
+) -> float:
+    """Maximise direction coverage while limiting wrong directions among accepted trials."""
+
+    y = np.asarray(truths, dtype=int)
+    scores = np.asarray(probabilities, dtype=float)
+    group_ids = np.asarray(groups)
+    if scores.ndim != 2 or scores.shape[1] != 2 or scores.shape[0] != len(y):
+        raise ValueError("direction probabilities must have shape (trials, 2)")
+    if group_ids.shape != y.shape or not len(y):
+        raise ValueError("truths and groups must be non-empty and aligned")
+    if not np.isfinite(scores).all() or np.any((scores < 0) | (scores > 1)):
+        raise ValueError("direction probabilities must be finite values in [0, 1]")
+    if not np.allclose(scores.sum(axis=1), 1.0, atol=1e-5):
+        raise ValueError("each direction probability row must sum to 1")
+    if not 0 <= maximum_wrong_direction_rate <= 1:
+        raise ValueError("maximum_wrong_direction_rate must be in [0, 1]")
+    if set(np.unique(y)) != {1, 2}:
+        raise ValueError("direction calibration requires both LEFT and RIGHT trials")
+
+    predicted = np.where(scores[:, 0] >= scores[:, 1], 1, 2)
+    confidence = scores.max(axis=1)
+    candidates = []
+    for threshold in THRESHOLD_GRID:
+        accepted = confidence >= threshold
+        coverages, wrong_rates, accuracies = [], [], []
+        for subject in np.unique(group_ids):
+            mask = group_ids == subject
+            coverages.append(float(np.mean(accepted[mask])))
+            selected = mask & accepted
+            if np.any(selected):
+                wrong_rates.append(float(np.mean(predicted[selected] != y[selected])))
+                accuracies.append(float(np.mean(predicted[selected] == y[selected])))
+        coverage = float(np.mean(coverages))
+        wrong_rate = float(np.mean(wrong_rates)) if wrong_rates else 0.0
+        accuracy = float(np.mean(accuracies)) if accuracies else 0.0
+        if wrong_rate <= maximum_wrong_direction_rate:
+            candidates.append((coverage, accuracy, -wrong_rate, threshold))
+    return float(max(candidates)[3]) if candidates else 1.01
+
+
+def select_single_stage_threshold(
+    truths: np.ndarray,
+    probabilities: np.ndarray,
+    maximum_false_motion_rate: float = DEFAULT_FALSE_MOTION_LIMIT,
+) -> float:
+    """Calibrate the single-stage reference under the same false-motion budget."""
+
+    y = np.asarray(truths, dtype=int)
+    scores = np.asarray(probabilities, dtype=float)
+    if scores.shape != (len(y), 3) or not len(y):
+        raise ValueError("single-stage probabilities must have shape (trials, 3)")
+    if not np.isfinite(scores).all() or np.any((scores < 0) | (scores > 1)):
+        raise ValueError("class probabilities must be finite values in [0, 1]")
+    if not np.allclose(scores.sum(axis=1), 1.0, atol=1e-5):
+        raise ValueError("class probability rows must sum to 1")
+    if not 0 <= maximum_false_motion_rate <= 1:
+        raise ValueError("maximum_false_motion_rate must be in [0, 1]")
+
+    raw = scores.argmax(axis=1)
+    confidence = scores.max(axis=1)
+    candidates = []
+    for threshold in THRESHOLD_GRID:
+        actions = np.where((raw != 0) & (confidence >= threshold), raw, 0)
+        rest = y == 0
+        motion = y != 0
+        if not np.any(rest) or not np.any(motion):
+            raise ValueError("calibration data must contain REST and movement")
+        false_rate = float(np.mean(actions[rest] != 0))
+        correct_motion = float(np.mean(actions[motion] == y[motion]))
+        wrong_direction = float(
+            np.mean((actions[motion] != 0) & (actions[motion] != y[motion]))
+        )
+        if false_rate <= maximum_false_motion_rate:
+            candidates.append((correct_motion, -wrong_direction, -false_rate, threshold))
+    return float(max(candidates)[3]) if candidates else 1.01
+
+
+def _actions_metrics(y, actions, probabilities, deps):
+    accepted = actions != 0
+    movement = y != 0
+    accepted_movement = accepted & movement
+    correct = accepted_movement & (actions == y)
+    wrong = accepted_movement & (actions != y)
+    raw = np.asarray(probabilities).argmax(axis=1)
+    class_names = ("REST", "LEFT", "RIGHT")
+    probability_rows = [
+        {name: float(row[index]) for index, name in enumerate(class_names)}
+        for row in probabilities
+    ]
+    return {
+        "balanced_accuracy": float(deps["balanced_accuracy_score"](y, actions)),
+        "macro_f1": float(
+            deps["f1_score"](y, actions, labels=[0, 1, 2], average="macro", zero_division=0)
+        ),
+        "rest_false_motion": float(np.mean(accepted[y == 0])),
+        "motion_correct": float(np.mean(actions[movement] == y[movement])),
+        "motion_wrong_direction": float(np.mean(wrong[movement])),
+        "motion_held": float(np.mean(actions[movement] == 0)),
+        "motion_coverage": float(np.mean(accepted[movement])),
+        "accepted_direction_accuracy": (
+            float(np.mean(correct[accepted_movement])) if np.any(accepted_movement) else 0.0
+        ),
+        "accepted_wrong_direction_rate": (
+            float(np.mean(wrong[accepted_movement])) if np.any(accepted_movement) else 0.0
+        ),
+        "ece": expected_calibration_error(
+            np.max(probabilities, axis=1).tolist(), (raw == y).tolist()
+        ),
+        "brier_score": multiclass_brier_score(
+            probability_rows, [class_names[int(value)] for value in y], class_names
+        ),
+        "confusion_matrix": deps["confusion_matrix"](y, actions, labels=[0, 1, 2]).tolist(),
+    }
+
+
+def _write_rows(path: Path, rows: list[dict[str, object]]) -> None:
+    if not rows:
+        raise ValueError("Cannot write an empty EEG benchmark table")
+    with path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def _origin_fields(origin: object) -> dict[str, object]:
+    if isinstance(origin, Mapping):
+        return dict(origin)
+    if isinstance(origin, (tuple, list)) and len(origin) >= 2:
+        return {"run": origin[0], "start_sample": origin[1]}
+    return {"trial_origin": str(origin)}
+
+
+def run_hierarchical_benchmark(
+    features: np.ndarray,
+    labels: np.ndarray,
+    groups: np.ndarray,
+    origins: Sequence[object],
+    output_dir: str | Path,
+    *,
+    dataset: str,
+    task: str,
+    class_names: Sequence[str] = ("REST", "LEFT", "RIGHT"),
+    feature_profile: str = "multiscale_motor_cortex_logvariance_v1",
+    maximum_false_motion_rate: float = DEFAULT_FALSE_MOTION_LIMIT,
+    maximum_wrong_direction_rate: float = DEFAULT_WRONG_DIRECTION_LIMIT,
+) -> dict[str, object]:
+    """Train, select, calibrate and test a two-stage decoder on disjoint participants."""
+
+    deps = _dependencies()
+    x = np.asarray(features, dtype=float)
+    y = np.asarray(labels, dtype=int)
+    subject_groups = np.asarray(groups, dtype=int)
+    if x.ndim != 2 or x.shape[0] == 0 or not np.isfinite(x).all():
+        raise ValueError("features must be a finite two-dimensional matrix")
+    if y.shape != (len(x),) or subject_groups.shape != y.shape or len(origins) != len(y):
+        raise ValueError("features, labels, groups and origins must have equal trial counts")
+    if set(np.unique(y)) != set(CLASSES):
+        raise ValueError("the hierarchical decoder requires labels 0=REST, 1=LEFT, 2=RIGHT")
+    if len(class_names) != 3:
+        raise ValueError("class_names must contain REST, LEFT and RIGHT labels")
+    if not 0 <= maximum_false_motion_rate <= 1:
+        raise ValueError("maximum_false_motion_rate must be in [0, 1]")
+    if not 0 <= maximum_wrong_direction_rate <= 1:
+        raise ValueError("maximum_wrong_direction_rate must be in [0, 1]")
+    for subject in np.unique(subject_groups):
+        if set(np.unique(y[subject_groups == subject])) != set(CLASSES):
+            raise ValueError(f"participant {subject} must contain REST, LEFT and RIGHT")
+
+    factories = deps["factories"]
+    participant_rows = []
+    prediction_rows = []
+    fold_selections = []
+    all_confusions = {"single_stage": np.zeros((3, 3), dtype=int), "hierarchical": np.zeros((3, 3), dtype=int)}
+    selected_counts = {
+        "single_stage": Counter(),
+        "motion": Counter(),
+        "direction": Counter(),
+    }
+    selected_scores = defaultdict(list)
+
+    for masks, held_out, selection_ids, calibration_id, fit_ids in _subject_roles(subject_groups):
+        fit_mask, selection_mask, calibration_mask, test_mask = masks
+        x_fit, y_fit = x[fit_mask], y[fit_mask]
+        x_selection, y_selection = x[selection_mask], y[selection_mask]
+        x_calibration, y_calibration = x[calibration_mask], y[calibration_mask]
+        x_test, y_test = x[test_mask], y[test_mask]
+        if set(np.unique(y_fit)) != set(CLASSES):
+            raise ValueError(f"fit participants lack a class in fold {held_out}")
+        if set(np.unique(y_selection)) != set(CLASSES):
+            raise ValueError(f"model-selection participants lack a class in fold {held_out}")
+        if set(np.unique(y_calibration)) != set(CLASSES):
+            raise ValueError(f"calibration participant lacks a class in fold {held_out}")
+
+        single_name, single_score = _select_model(
+            factories, x_fit, y_fit, x_selection, y_selection,
+            subject_groups[selection_mask], deps["balanced_accuracy_score"]
+        )
+        motion_name, motion_score = _select_model(
+            factories, x_fit, (y_fit != 0).astype(int), x_selection,
+            (y_selection != 0).astype(int), subject_groups[selection_mask],
+            deps["balanced_accuracy_score"]
+        )
+        fit_motion = y_fit != 0
+        select_motion = y_selection != 0
+        direction_name, direction_score = _select_model(
+            factories, x_fit[fit_motion], y_fit[fit_motion],
+            x_selection[select_motion], y_selection[select_motion],
+            subject_groups[selection_mask][select_motion],
+            deps["balanced_accuracy_score"]
+        )
+
+        single_model = factories[single_name]().fit(x_fit, y_fit)
+        motion_model = factories[motion_name]().fit(x_fit, (y_fit != 0).astype(int))
+        direction_model = factories[direction_name]().fit(
+            x_fit[fit_motion], y_fit[fit_motion]
+        )
+
+        calibration_single = single_model.predict_proba(x_calibration)
+        calibration_motion = _class_probability(motion_model, x_calibration, 1)
+        calibration_direction_mask = y_calibration != 0
+        calibration_direction = direction_model.predict_proba(
+            x_calibration[calibration_direction_mask]
+        )
+        calibration_direction_classes = [int(value) for value in direction_model.classes_]
+        calibration_direction = calibration_direction[
+            :, [calibration_direction_classes.index(1), calibration_direction_classes.index(2)]
+        ]
+        motion_threshold = select_motion_threshold(
+            y_calibration,
+            calibration_motion,
+            subject_groups[calibration_mask],
+            maximum_false_motion_rate,
+        )
+        direction_threshold = select_direction_threshold(
+            y_calibration[calibration_direction_mask],
+            calibration_direction,
+            subject_groups[calibration_mask][calibration_direction_mask],
+            maximum_wrong_direction_rate,
+        )
+        single_threshold = select_single_stage_threshold(
+            y_calibration, calibration_single, maximum_false_motion_rate
+        )
+
+        test_single = single_model.predict_proba(x_test)
+        single_raw = test_single.argmax(axis=1)
+        single_confidence = test_single.max(axis=1)
+        single_actions = np.where(
+            (single_raw != 0) & (single_confidence >= single_threshold), single_raw, 0
+        )
+
+        test_motion_probability = _class_probability(motion_model, x_test, 1)
+        test_direction = direction_model.predict_proba(x_test)
+        direction_classes = [int(value) for value in direction_model.classes_]
+        test_direction = test_direction[
+            :, [direction_classes.index(1), direction_classes.index(2)]
+        ]
+        direction_prediction = np.where(
+            test_direction[:, 0] >= test_direction[:, 1], 1, 2
+        )
+        direction_confidence = test_direction.max(axis=1)
+        hierarchical_actions = np.zeros(len(y_test), dtype=int)
+        accepted_motion = test_motion_probability >= motion_threshold
+        accepted_direction = direction_confidence >= direction_threshold
+        accepted = accepted_motion & accepted_direction
+        hierarchical_actions[accepted] = direction_prediction[accepted]
+
+        hierarchical_probabilities = np.column_stack(
+            (
+                1.0 - test_motion_probability,
+                test_motion_probability * test_direction[:, 0],
+                test_motion_probability * test_direction[:, 1],
+            )
+        )
+        single_metrics = _actions_metrics(y_test, single_actions, test_single, deps)
+        hierarchical_metrics = _actions_metrics(
+            y_test, hierarchical_actions, hierarchical_probabilities, deps
+        )
+        motion_truth = (y_test != 0).astype(int)
+        motion_prediction = (test_motion_probability >= motion_threshold).astype(int)
+        direction_test_mask = y_test != 0
+        direction_balanced = float(
+            deps["balanced_accuracy_score"](
+                y_test[direction_test_mask],
+                direction_prediction[direction_test_mask],
+            )
+        )
+
+        participant_rows.append(
+            {
+                "held_out_subject": held_out,
+                "fit_subjects": ";".join(map(str, fit_ids)),
+                "model_selection_subjects": ";".join(map(str, selection_ids)),
+                "calibration_subject": calibration_id,
+                "single_stage_model": single_name,
+                "motion_model": motion_name,
+                "direction_model": direction_name,
+                "single_stage_validation_balanced_accuracy": single_score,
+                "motion_validation_balanced_accuracy": motion_score,
+                "direction_validation_balanced_accuracy": direction_score,
+                "single_stage_threshold": single_threshold,
+                "motion_threshold": motion_threshold,
+                "direction_threshold": direction_threshold,
+                "motion_detector_balanced_accuracy": float(
+                    deps["balanced_accuracy_score"](motion_truth, motion_prediction)
+                ),
+                "direction_decoder_balanced_accuracy": direction_balanced,
+                **{
+                    f"single_{key}": value
+                    for key, value in single_metrics.items()
+                    if key != "confusion_matrix"
+                },
+                **{
+                    f"hierarchical_{key}": value
+                    for key, value in hierarchical_metrics.items()
+                    if key != "confusion_matrix"
+                },
+            }
+        )
+        all_confusions["single_stage"] += np.asarray(single_metrics["confusion_matrix"])
+        all_confusions["hierarchical"] += np.asarray(hierarchical_metrics["confusion_matrix"])
+        for key, name, score in (
+            ("single_stage", single_name, single_score),
+            ("motion", motion_name, motion_score),
+            ("direction", direction_name, direction_score),
+        ):
+            selected_counts[key][name] += 1
+            selected_scores[(key, name)].append(score)
+
+        test_origins = np.flatnonzero(test_mask)
+        for position, source_index in enumerate(test_origins):
+            prediction_rows.append(
+                {
+                    **_origin_fields(origins[source_index]),
+                    "held_out_subject": held_out,
+                    "truth": class_names[int(y_test[position])],
+                    "single_stage_raw": class_names[int(single_raw[position])],
+                    "single_stage_action": class_names[int(single_actions[position])],
+                    "hierarchical_action": class_names[int(hierarchical_actions[position])],
+                    "rest_probability": float(hierarchical_probabilities[position, 0]),
+                    "motion_probability": float(test_motion_probability[position]),
+                    "left_probability": float(hierarchical_probabilities[position, 1]),
+                    "right_probability": float(hierarchical_probabilities[position, 2]),
+                    "direction_confidence": float(direction_confidence[position]),
+                    "single_stage_threshold": single_threshold,
+                    "motion_threshold": motion_threshold,
+                    "direction_threshold": direction_threshold,
+                }
+            )
+
+    def winning_model(role: str) -> str:
+        candidates = list(selected_counts[role])
+        if not candidates:
+            raise RuntimeError(f"No selected models were recorded for {role}")
+        return max(
+            candidates,
+            key=lambda name: (
+                selected_counts[role][name],
+                float(np.mean(selected_scores[(role, name)])),
+                name,
+            ),
+        )
+
+    final_single_name = winning_model("single_stage")
+    final_motion_name = winning_model("motion")
+    final_direction_name = winning_model("direction")
+    final_single = factories[final_single_name]().fit(x, y)
+    final_motion = factories[final_motion_name]().fit(x, (y != 0).astype(int))
+    final_direction = factories[final_direction_name]().fit(x[y != 0], y[y != 0])
+
+    output = Path(output_dir)
+    output.mkdir(parents=True, exist_ok=True)
+    participants_path = output / "participant_results.csv"
+    predictions_path = output / "predictions.csv"
+    summary_path = output / "summary.json"
+    model_path = output / "hierarchical_eeg_decoder.joblib"
+    _write_rows(participants_path, participant_rows)
+    _write_rows(predictions_path, prediction_rows)
+    deps["joblib"].dump(
+        {
+            "dataset": dataset,
+            "task": task,
+            "subjects": sorted(int(value) for value in np.unique(subject_groups)),
+            "classes": {index: name for index, name in enumerate(class_names)},
+            "feature_profile": feature_profile,
+            "feature_count": int(x.shape[1]),
+            "bands_hz": MULTISCALE_BANDS_HZ,
+            "temporal_windows": MULTISCALE_WINDOWS,
+            "single_stage_pipeline": final_single,
+            "motion_pipeline": final_motion,
+            "direction_pipeline": final_direction,
+            "selected_models": {
+                "single_stage": final_single_name,
+                "motion": final_motion_name,
+                "direction": final_direction_name,
+            },
+            "thresholds": None,
+            "deployment_status": (
+                "Research artifact only. Recalibrate both stages on independent participants "
+                "before any online or physical-robot use."
+            ),
+        },
+        model_path,
+    )
+
+    metric_names = (
+        "balanced_accuracy",
+        "macro_f1",
+        "rest_false_motion",
+        "motion_correct",
+        "motion_wrong_direction",
+        "motion_held",
+        "motion_coverage",
+        "accepted_direction_accuracy",
+        "accepted_wrong_direction_rate",
+        "ece",
+        "brier_score",
+    )
+    comparison = {}
+    for policy in ("single", "hierarchical"):
+        comparison[policy] = {
+            metric: {
+                "mean": float(np.mean([row[f"{policy}_{metric}"] for row in participant_rows])),
+                "std": float(np.std([row[f"{policy}_{metric}"] for row in participant_rows], ddof=1)),
+            }
+            for metric in metric_names
+        }
+
+    summary = {
+        "dataset": dataset,
+        "task": task,
+        "subjects": sorted(int(value) for value in np.unique(subject_groups)),
+        "trials": int(len(y)),
+        "class_counts": {
+            class_names[index]: int(np.sum(y == index)) for index in CLASSES
+        },
+        "evaluation": (
+            "Leave-one-participant-out outer test; two separate model-selection participants; "
+            "one independent threshold-calibration participant per fold"
+        ),
+        "feature_profile": feature_profile,
+        "feature_count": int(x.shape[1]),
+        "bands_hz": MULTISCALE_BANDS_HZ,
+        "temporal_windows": MULTISCALE_WINDOWS,
+        "calibration_constraints": {
+            "maximum_false_motion_rate": maximum_false_motion_rate,
+            "maximum_wrong_direction_rate": maximum_wrong_direction_rate,
+        },
+        "selected_model_counts": {
+            role: dict(counts) for role, counts in selected_counts.items()
+        },
+        "final_artifact_models": {
+            "single_stage": final_single_name,
+            "motion": final_motion_name,
+            "direction": final_direction_name,
+        },
+        "comparison": comparison,
+        "confusion_matrices": {
+            key: value.tolist() for key, value in all_confusions.items()
+        },
+        "participant_results_csv": str(participants_path),
+        "predictions_csv": str(predictions_path),
+        "model_path": str(model_path),
+        "summary_json": str(summary_path),
+        "scientific_boundary": (
+            "Offline cue-aligned EEG benchmark. Cross-participant results do not establish "
+            "continuous intent decoding, online performance, or physical-robot safety."
+        ),
+    }
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    return summary
+
+
+def run_physionet_hierarchical_benchmark(
+    subjects: Iterable[int],
+    task: str = "steering",
+    data_dir: str | Path = ".cache/mne",
+    output_dir: str | Path = "artifacts/physionet_hierarchical",
+    maximum_false_motion_rate: float = DEFAULT_FALSE_MOTION_LIMIT,
+    maximum_wrong_direction_rate: float = DEFAULT_WRONG_DIRECTION_LIMIT,
+) -> dict[str, object]:
+    if task not in TASKS:
+        raise ValueError(f"Unsupported PhysioNet task: {task}")
+    features, labels, groups, origins = load_multiscale_command_features(
+        subjects, TASKS[task], Path(data_dir)
+    )
+    return run_hierarchical_benchmark(
+        features,
+        labels,
+        groups,
+        origins,
+        output_dir,
+        dataset="PhysioNet EEG Motor Movement/Imagery Database v1.0.0",
+        task=task,
+        class_names=TASKS[task].cues,
+        feature_profile="continuous-run motor-cortex multiscale log-variance v1",
+        maximum_false_motion_rate=maximum_false_motion_rate,
+        maximum_wrong_direction_rate=maximum_wrong_direction_rate,
+    )
+
+
+def run_milimbeeg_hierarchical_benchmark(
+    subjects: Iterable[int],
+    data_dir: str | Path = ".cache/milimbeeg",
+    output_dir: str | Path = "artifacts/milimbeeg_hierarchical",
+    maximum_false_motion_rate: float = DEFAULT_FALSE_MOTION_LIMIT,
+    maximum_wrong_direction_rate: float = DEFAULT_WRONG_DIRECTION_LIMIT,
+) -> dict[str, object]:
+    from .milimbeeg_dataset import HAND_CLASS_NAMES, load_milimbeeg_hand_epochs
+
+    epochs, labels, groups, origins = load_milimbeeg_hand_epochs(subjects, data_dir)
+    features = extract_multiscale_epoch_features(epochs, 125.0)
+    return run_hierarchical_benchmark(
+        features,
+        labels,
+        groups,
+        origins,
+        output_dir,
+        dataset="MILimbEEG / NEMAR nm000328",
+        task="rest versus left-hand and right-hand closing",
+        class_names=tuple(HAND_CLASS_NAMES[index] for index in CLASSES),
+        feature_profile="8-13/13-30 Hz three-window log-variance v1",
+        maximum_false_motion_rate=maximum_false_motion_rate,
+        maximum_wrong_direction_rate=maximum_wrong_direction_rate,
+    )
