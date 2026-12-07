@@ -225,7 +225,7 @@ def select_motion_threshold(
     groups: np.ndarray,
     maximum_false_motion_rate: float = DEFAULT_FALSE_MOTION_LIMIT,
 ) -> float:
-    """Maximise accepted movement recall under a participant-balanced REST false-motion cap."""
+    """Maximise movement recall while meeting the REST false-motion cap for every participant."""
 
     y = np.asarray(truths, dtype=int)
     probability = np.asarray(motion_probabilities, dtype=float)
@@ -266,7 +266,7 @@ def select_direction_threshold(
     groups: np.ndarray,
     maximum_wrong_direction_rate: float = DEFAULT_WRONG_DIRECTION_LIMIT,
 ) -> float:
-    """Maximise direction coverage while limiting wrong directions among accepted trials."""
+    """Maximise direction coverage while meeting each participant's accepted-error limit."""
 
     y = np.asarray(truths, dtype=int)
     scores = np.asarray(probabilities, dtype=float)
