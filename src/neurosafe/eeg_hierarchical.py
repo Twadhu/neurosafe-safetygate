@@ -245,9 +245,10 @@ def select_motion_threshold(
             mask = group_ids == subject
             rest = mask & (y == 0)
             motion = mask & (y != 0)
-            if np.any(rest) and np.any(motion):
-                false_rates.append(float(np.mean(accepted[rest])))
-                recalls.append(float(np.mean(accepted[motion])))
+            if not np.any(rest) or not np.any(motion):
+                raise ValueError("each calibration participant must contain REST and movement")
+            false_rates.append(float(np.mean(accepted[rest])))
+            recalls.append(float(np.mean(accepted[motion])))
         if not false_rates or not recalls:
             raise ValueError("each calibration participant must contain REST and movement")
         false_rate = float(np.mean(false_rates))
@@ -280,6 +281,11 @@ def select_direction_threshold(
         raise ValueError("maximum_wrong_direction_rate must be in [0, 1]")
     if set(np.unique(y)) != {1, 2}:
         raise ValueError("direction calibration requires both LEFT and RIGHT trials")
+    for subject in np.unique(group_ids):
+        if set(np.unique(y[group_ids == subject])) != {1, 2}:
+            raise ValueError(
+                f"direction calibration participant {subject} must contain LEFT and RIGHT"
+            )
 
     predicted = np.where(scores[:, 0] >= scores[:, 1], 1, 2)
     confidence = scores.max(axis=1)
