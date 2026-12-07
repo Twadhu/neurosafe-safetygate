@@ -43,10 +43,13 @@ trials. The reported scores are exploratory and do not establish reliable intent
 
 ## 3D Gazebo replay
 
-The recorded EEG CSV can be replayed through ROS 2 into the 3D Gazebo mobile robot. The ROS 2
-SafetyGate evaluates raw probabilities against simulated lidar context before publishing
-velocity. The CSV does not contain synchronized robot sensor data; Gazebo lidar is generated
-independently. This is an offline software-in-the-loop integration test, not live EEG control.
+The recorded EEG CSV can be replayed through ROS 2 into the 3D Gazebo mobile robot. An input
+SafetyGate evaluates raw probabilities against simulated lidar context. Accepted LEFT / RIGHT
+intent biases the event-driven spiking motor selector, while an adaptive body model uses Gazebo
+odometry feedback. A second motion-level SafetyGate checks fresh sensors and swept clearance
+before velocity is published. The CSV does not contain synchronized robot sensor data; Gazebo
+lidar and odometry are generated independently. This is an offline software-in-the-loop test,
+not live EEG control.
 
 ## Safety policy
 
