@@ -106,7 +106,30 @@ body model detects a change in executed motion and compensates for it.
 The four launch parameters can be changed to move the region or vary the disturbance strength.
 The live status message reports the active body zone and the forward/turn plant scales.
 
-## 4. Inspect the ROS 2 topics
+## 4. Open the NeuroSafe Live Demonstration
+
+Keep the ROS 2 environment sourced in the terminal that starts Streamlit. Install the optional
+dashboard dependencies if needed, then launch the existing multi-page app:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ros2_ws/install/setup.bash
+python -m pip install -e ".[dashboard]"
+python -m streamlit run app/embodied_simulator.py
+```
+
+Choose **NeuroSafe Live Demonstration** from the Streamlit page navigation. The page subscribes
+to the EEG prediction, safety/motor status, LiDAR, odometry and velocity topics. It shows decoded
+class probabilities, the independent gate decision, selected spiking motor skill, aggregate
+neural counters, body-model adaptation, sensor freshness and a 3D digital-twin reconstruction.
+
+The 3D view is reconstructed from the known Gazebo world geometry plus live odometry and LiDAR
+returns. It is not a Gazebo camera stream. The EEG panel displays the classifier's REST / LEFT /
+RIGHT probabilities, not raw EEG voltage traces. If the page reports that ROS 2 is unavailable,
+run Streamlit inside the sourced ROS 2 Jazzy Python environment. The dashboard and Gazebo nodes
+must share the same ROS domain and be able to discover one another over the network.
+
+## 5. Inspect the ROS 2 topics
 
 | Topic | Type | Purpose |
 |---|---|---|
@@ -123,7 +146,7 @@ It retains compatibility with older two-class CSV files containing `held_out_sub
 `left_probability` and `right_probability`. The older format cannot express a REST class;
 use the three-class lab export for the full EEG-to-robot demonstration.
 
-## Sensor validation and live diagnostics
+## 6. Sensor validation and live diagnostics
 
 The ROS 2 motor node validates incoming EEG messages before they reach the controller:
 the probability vector must be finite and sum to one, the selected command must match the
@@ -161,7 +184,7 @@ ros2 topic pub --once /neurosafe/emergency_stop std_msgs/msg/Bool "{data: true}"
 ros2 topic pub --once /neurosafe/emergency_stop std_msgs/msg/Bool "{data: false}"
 ```
 
-## Scientific and safety boundary
+## 7. Scientific and safety boundary
 
 - PhysioNet cue labels are annotations from a visually cued motor-imagery task. They are not
   continuous measurements of a person's intention to control this robot.
