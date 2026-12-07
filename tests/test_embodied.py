@@ -17,6 +17,7 @@ from neurosafe.embodied.controller import (
     MotorController,
     SpikeSelector,
     plan_route,
+    rate_code_probabilities,
 )
 from neurosafe.embodied.experiment import MAX_TICKS, Mission, benchmark
 from neurosafe.embodied.world import (
@@ -109,9 +110,11 @@ def test_hard_clearance_takes_precedence_and_approach_restricts():
     stopped = controller.guard(initial, 0, action)
     assert stopped.decision == Decision.SAFE_STOP
     assert stopped.motion == Twist()
+    assert stopped.clearance_m is not None and stopped.clearance_m < 0.27
     approach = replace(initial, obstacles=(CircleObstacle(0.88, 0, 0.1),))
     limited = controller.guard(approach, 0, action)
     assert limited.decision == Decision.RESTRICT
+    assert limited.clearance_m is not None and 0.27 <= limited.clearance_m < 0.41
     assert 0 < limited.motion.forward < action.motion.forward
     assert limit_margin(limited.motion, approach) >= 0.27
 
@@ -151,12 +154,30 @@ def test_spiking_leaks_inhibits_and_rejects_removed_action():
     network = SpikeSelector()
     assert network.select({"advance": 0.95, "wait": 0.10}, 0) == "advance"
     assert network.spikes > 0
+    assert "advance" in network.last_fired
+    assert network.last_input_scores["advance"] == pytest.approx(0.95)
+    assert network.last_spike_time == pytest.approx(0.0)
     assert network.select({"advance": 0.95, "wait": 0.10}, 0.1) == "advance"
     assert network.updates == 1
     assert network.select({"wait": 0.1}, 0.2) == "wait"
     previous = network.spikes
     network.reset()
     assert network.spikes == previous and not network.encoded
+    assert network.last_fired == ()
+    assert network.last_spike_time is None
+
+
+def test_eeg_probabilities_are_converted_to_deterministic_rate_coded_inputs():
+    encoded = rate_code_probabilities({"STOP": 0.0, "LEFT": 0.75, "RIGHT": 0.25}, slots=12)
+    assert encoded["STOP"]["event_count"] == 0
+    assert sum(encoded["LEFT"]["bins"]) == 9
+    assert sum(encoded["RIGHT"]["bins"]) == 3
+    assert len(encoded["LEFT"]["bins"]) == 12
+    assert encoded["LEFT"]["probability"] == pytest.approx(0.75)
+    with pytest.raises(ValueError, match="positive integer"):
+        rate_code_probabilities({"LEFT": 0.5}, slots=0)
+    with pytest.raises(ValueError, match="finite"):
+        rate_code_probabilities({"LEFT": float("nan")})
 
 
 def test_geometry_validation_and_timeout():
