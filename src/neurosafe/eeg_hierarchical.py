@@ -752,6 +752,17 @@ def run_hierarchical_benchmark(
         model_path,
     )
 
+    quality_summary = {
+        "accepted_trials": int(np.sum(quality_flags)),
+        "rejected_trials": int(np.sum(~quality_flags)),
+        "rejected_by_participant": {
+            str(subject): int(
+                np.sum((subject_groups == subject) & ~quality_flags)
+            )
+            for subject in sorted(int(value) for value in np.unique(subject_groups))
+        },
+    }
+
     metric_names = (
         "balanced_accuracy",
         "macro_f1",
@@ -803,6 +814,7 @@ def run_hierarchical_benchmark(
         "personalization": baseline_metadata,
         "bands_hz": MULTISCALE_BANDS_HZ,
         "temporal_windows": MULTISCALE_WINDOWS,
+        "signal_quality": quality_summary,
         "signal_quality_screen": {
             "method": "per-window peak-to-peak and flatline channel fraction",
             "maximum_peak_to_peak_uv": 250.0,
