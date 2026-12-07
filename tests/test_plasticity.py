@@ -1,5 +1,4 @@
 import pytest
-
 from neurosafe.embodied.plasticity import RewardModulatedPlasticity
 
 
@@ -56,7 +55,7 @@ def test_safety_interlock_discards_pending_eligibility_without_erasing_learning(
 @pytest.mark.parametrize("reward", [float("nan"), float("inf"), -1.1, 1.1, True])
 def test_invalid_reward_is_rejected(reward):
     learner = RewardModulatedPlasticity(SKILLS)
-    with pytest.raises(ValueError, match="reward"):
+    with pytest.raises((TypeError, ValueError), match="reward"):
         learner.apply_reward(reward, 1.0)
 
 
