@@ -13,6 +13,39 @@ from .world import DT, Observation, Point, Twist, segment_clearance, swept_clear
 MODES = ("fixed", "adaptive-periodic", "adaptive-spiking")
 SKILLS = ("advance", "arc_left", "arc_right", "pivot_left", "pivot_right", "wait")
 SAFE_MARGIN = 0.27
+
+
+def rate_code_probabilities(
+    probabilities: dict[object, float], slots: int = 12
+) -> dict[str, dict[str, object]]:
+    """Convert recorded EEG class probabilities into a deterministic rate-coded pulse train.
+
+    The returned bins are a visual/software encoding of classifier probabilities. They
+    are not measured EEG spikes or physical-neuron activity.
+    """
+
+    if not isinstance(slots, int) or isinstance(slots, bool) or slots < 1:
+        raise ValueError("slots must be a positive integer")
+    normalised = {
+        str(getattr(label, "value", label)).upper(): float(value)
+        for label, value in probabilities.items()
+    }
+    output: dict[str, dict[str, object]] = {}
+    for label in ("STOP", "LEFT", "RIGHT"):
+        probability = normalised.get(label, 0.0)
+        if not isfinite(probability) or not 0.0 <= probability <= 1.0:
+            raise ValueError("EEG probabilities must be finite values in [0, 1]")
+        event_count = min(slots, int(probability * slots + 0.5))
+        bins = [False] * slots
+        for pulse in range(event_count):
+            index = min(slots - 1, int((pulse + 0.5) * slots / event_count))
+            bins[index] = True
+        output[label] = {
+            "probability": probability,
+            "event_count": event_count,
+            "bins": bins,
+        }
+    return output
 BUFFER_MARGIN = 0.41
 FRESHNESS_S = 0.31
 HORIZON_S = 0.65
@@ -99,8 +132,14 @@ class SpikeSelector:
         self.events = 0
         self.spikes = 0
         self.updates = 0
+        self.last_input_scores: dict[str, float] = {}
+        self.last_events: tuple[str, ...] = ()
+        self.last_fired: tuple[str, ...] = ()
+        self.last_update_time: float | None = None
+        self.last_spike_time: float | None = None
 
     def select(self, scores: dict[str, float], now: float) -> str:
+        self.last_input_scores = dict(scores)
         current = {skill: round(12 * score) for skill, score in scores.items()}
         changes = [skill for skill in scores if self.encoded.get(skill) != current[skill]]
         removed = self.encoded.keys() - current.keys()
@@ -110,6 +149,8 @@ class SpikeSelector:
         if not changes and not removed and not due:
             return self.selected
         self.updates += 1
+        self.last_update_time = now
+        self.last_events = tuple([*changes, *sorted(removed)])
         self.events += len(changes) + len(removed) + int(due)
         decay = exp(-(now - self.last_time) / 0.20)
         self.last_time = now
@@ -120,6 +161,9 @@ class SpikeSelector:
             if self.potential[skill] >= 0.72:
                 fired[skill] = self.potential[skill]
                 self.potential[skill] -= 0.72
+        self.last_fired = tuple(fired)
+        if fired:
+            self.last_spike_time = now
         self.spikes += len(fired)
         if fired:
             self.selected = max(fired, key=lambda skill: fired[skill] + scores[skill])
@@ -136,6 +180,11 @@ class SpikeSelector:
         self.encoded.clear()
         self.selected = "wait"
         self.last_time = -1.0
+        self.last_input_scores.clear()
+        self.last_events = ()
+        self.last_fired = ()
+        self.last_update_time = None
+        self.last_spike_time = None
 
 
 @dataclass(frozen=True)
@@ -146,6 +195,7 @@ class Action:
     reason: str
     target: Point | None = None
     scores: dict[str, float] = field(default_factory=dict)
+    clearance_m: float | None = None
 
 
 @dataclass(frozen=True)
@@ -228,6 +278,7 @@ class MotorController:
                 motion=Twist(),
                 decision=Decision.SAFE_STOP,
                 reason=", ".join(result.reasons),
+                clearance_m=clearance,
             )
         if clearance is not None and clearance < BUFFER_MARGIN:
             return replace(
@@ -235,8 +286,9 @@ class MotorController:
                 motion=decision.motion.scaled(self.gate.config.restricted_speed_scale),
                 decision=Decision.RESTRICT,
                 reason="reduced speed near clearance boundary",
+                clearance_m=clearance,
             )
-        return decision
+        return replace(decision, clearance_m=clearance)
 
     def step(
         self,
