@@ -48,6 +48,7 @@ class NeuromorphicMotorNode(Node):
         self.odom_received_at: float | None = None
         self.scan_received_at: float | None = None
         self.closest_obstacle: float | None = None
+        self.scan_valid = False
         self.emergency_stop = False
         self.intent = Command.STOP
         self.intent_speed_scale = 0.0
@@ -82,22 +83,53 @@ class NeuromorphicMotorNode(Node):
     def on_odom(self, message: Odometry) -> None:
         position = message.pose.pose.position
         orientation = message.pose.pose.orientation
-        sin_yaw = 2.0 * (
-            orientation.w * orientation.z + orientation.x * orientation.y
+        values = (
+            position.x,
+            position.y,
+            orientation.x,
+            orientation.y,
+            orientation.z,
+            orientation.w,
         )
-        cos_yaw = 1.0 - 2.0 * (
-            orientation.y * orientation.y + orientation.z * orientation.z
+        norm = math.sqrt(
+            orientation.x**2
+            + orientation.y**2
+            + orientation.z**2
+            + orientation.w**2
         )
-        self.pose = Pose(
-            float(position.x),
-            float(position.y),
-            math.atan2(sin_yaw, cos_yaw),
-        )
+        if not all(math.isfinite(value) for value in values) or norm < 1e-6:
+            self.pose = None
+            self.odom_received_at = None
+            return
+
+        qx = orientation.x / norm
+        qy = orientation.y / norm
+        qz = orientation.z / norm
+        qw = orientation.w / norm
+        sin_yaw = 2.0 * (qw * qz + qx * qy)
+        cos_yaw = 1.0 - 2.0 * (qy * qy + qz * qz)
+        self.pose = Pose(float(position.x), float(position.y), math.atan2(sin_yaw, cos_yaw))
         self.odom_received_at = time.monotonic()
 
     def on_scan(self, message: LaserScan) -> None:
         self.scan = message
         self.scan_received_at = time.monotonic()
+        metadata = (
+            message.range_min,
+            message.range_max,
+            message.angle_min,
+            message.angle_increment,
+        )
+        if (
+            not all(math.isfinite(value) for value in metadata)
+            or message.range_min < 0
+            or message.range_max <= message.range_min
+        ):
+            self.scan_valid = False
+            self.closest_obstacle = None
+            return
+
+        self.scan_valid = True
         valid = [
             float(distance)
             for distance in message.ranges
@@ -120,10 +152,13 @@ class NeuromorphicMotorNode(Node):
                 Command(name): float(value)
                 for name, value in payload["probabilities"].items()
             }
+            created_at = float(payload["created_at"])
+            if not math.isfinite(created_at) or created_at > time.time() + 0.05:
+                raise ValueError("prediction timestamp is invalid or in the future")
             prediction = Prediction(
                 command=Command(payload["command"]),
                 probabilities=probabilities,
-                created_at=float(payload["created_at"]),
+                created_at=created_at,
             )
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             self.intent = Command.STOP
@@ -184,6 +219,7 @@ class NeuromorphicMotorNode(Node):
         if (
             self.pose is None
             or self.scan is None
+            or not self.scan_valid
             or self.odom_received_at is None
             or self.scan_received_at is None
         ):
