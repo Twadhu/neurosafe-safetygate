@@ -31,9 +31,8 @@ jobs:
           cache: pip
       - name: Install EEG dependencies
         run: python -m pip install -e ".[eeg]"
-      - name: Evaluate 30 recorded participants with disjoint fit, selection and calibration
-        run: |
-          neurosafe benchmark-eeg-hierarchical --task steering --subjects 1-30 --rest-baseline-trials 5 --output-dir artifacts/physionet_unseen_30
+      - name: Screen 30 recorded participants and compare matched calibration arms
+        run: python -m neurosafe.eeg_study
       - name: Upload EEG study evidence
         if: always()
         uses: actions/upload-artifact@v4
