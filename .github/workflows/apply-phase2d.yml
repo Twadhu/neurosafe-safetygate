@@ -23,9 +23,10 @@ jobs:
 
           encoded = pathlib.Path(".phase2d.patch.zlib.b64").read_text(encoding="ascii")
           patch = zlib.decompress(base64.b64decode(encoded)).decode("utf-8")
-          blocks = patch.split("diff --git ")
-          patch = "".join("diff --git " + block for block in blocks
-                          if block and not block.startswith("a/.github/workflows/ci.yml "))
+          import re
+          blocks = re.split(r"(?=^diff --git )", patch, flags=re.MULTILINE)
+          patch = "".join(block for block in blocks
+                          if block and not block.startswith("diff --git a/.github/workflows/ci.yml "))
           patch_path = pathlib.Path("/tmp/neurosafe-phase2d.patch")
           patch_path.write_text(patch, encoding="utf-8")
           subprocess.run(["git", "apply", "--check", str(patch_path)], check=True)
