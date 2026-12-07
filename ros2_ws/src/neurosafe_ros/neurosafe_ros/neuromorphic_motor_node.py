@@ -13,7 +13,7 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool, String
 
-from neurosafe.embodied.controller import MotorController
+from neurosafe.embodied.controller import MotorController, rate_code_probabilities
 from neurosafe.embodied.world import RADIUS, Observation, Pose
 from neurosafe.models import Command, Prediction, RobotContext
 from neurosafe.ros_adapter import (
@@ -284,6 +284,52 @@ class NeuromorphicMotorNode(Node):
             plant_turn_scale=plant_turn_scale,
         )
 
+    def neural_activity_payload(self, action=None) -> dict[str, object]:
+        """Expose EEG rate coding and the selector's actual software neuron state."""
+
+        prediction = self.latest_prediction
+        probabilities = (
+            dict(prediction.probabilities) if prediction is not None else {}
+        )
+        serialised_probabilities = {
+            getattr(label, "value", str(label)): float(value)
+            for label, value in probabilities.items()
+        }
+        network = self.motor.network
+        candidate_scores = (
+            dict(action.scores)
+            if action is not None and action.scores
+            else dict(network.last_input_scores)
+        )
+        spike_age = (
+            max(0.0, time.monotonic() - network.last_spike_time)
+            if network.last_spike_time is not None
+            else None
+        )
+        return {
+            "encoding_source": "recorded_eeg_classifier_probabilities",
+            "input_command": prediction.command.value if prediction is not None else "WAITING",
+            "input_probabilities": serialised_probabilities,
+            "input_rate_code": rate_code_probabilities(probabilities),
+            "candidate_scores": candidate_scores,
+            "encoded_candidate_levels": dict(network.encoded),
+            "membrane_potentials": dict(network.potential),
+            "fired_neurons": list(network.last_fired),
+            "last_input_events": list(network.last_events),
+            "selected_neuron": network.selected,
+            "network_update_age_s": (
+                max(0.0, time.monotonic() - network.last_update_time)
+                if network.last_update_time is not None
+                else None
+            ),
+            "last_spike_age_s": spike_age,
+            "network_totals": {
+                "events": network.events,
+                "spikes": network.spikes,
+                "updates": network.updates,
+            },
+        }
+
     def publish_action(
         self,
         action,
@@ -319,6 +365,10 @@ class NeuromorphicMotorNode(Node):
                 "motor_skill": action.skill,
                 "motor_decision": action.decision.value,
                 "motor_reason": reason_override or action.reason,
+                "motion_gate_decision": action.decision.value,
+                "motion_gate_reason": action.reason,
+                "swept_clearance_m": action.clearance_m,
+                "neural_activity": self.neural_activity_payload(action),
                 "linear_x_mps": velocity.linear.x,
                 "angular_z_radps": velocity.angular.z,
                 "input_speed_scale": self.intent_speed_scale,
@@ -381,6 +431,10 @@ class NeuromorphicMotorNode(Node):
                 "eeg_gate_decision": "SAFE_STOP",
                 "motor_decision": "SAFE_STOP",
                 "motor_reason": reason,
+                "motion_gate_decision": "SAFE_STOP",
+                "motion_gate_reason": reason,
+                "swept_clearance_m": None,
+                "neural_activity": self.neural_activity_payload(),
                 "linear_x_mps": 0.0,
                 "angular_z_radps": 0.0,
                 "reasons": [reason],
