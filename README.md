@@ -302,3 +302,15 @@ simulator seeds every mission that would otherwise have idled inside the margin 
 collisions. Simulator only; one circular obstacle in an open arena.
 
 See [the phase-2d recovery report](reports/phase2d_recovery_margin_2026-12-08.md).
+
+## Phase 3: recorded EEG steering with contextual memory
+
+The contextual controller's memory can now be saved and loaded (`embodied/checkpoint.py`; a bad file
+means a cold start), the ROS motor node can run it (`controller_kind:=contextual`,
+`context_checkpoint_path`, `enable_recovery`; defaults unchanged), and a closed-loop study replays the
+recorded PhysioNet decoder decisions as left/right steering over the autonomous controller. With the
+measured decoder almost no mission finishes in 240 s and the memory changes nothing about completion;
+a perfect decoder finishes everything but needs 8x the autonomous time because the interface passes one
+0.5 s decision per 2 s. Simulator replay only, not live EEG; the ROS changes were not run in Gazebo.
+
+See [the phase-3 report](reports/phase3_eeg_context_memory_2026-12-08.md).

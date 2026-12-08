@@ -17,6 +17,10 @@
   calibration). Delivered (phase 2d, simulator): an opt-in, tested recovery manoeuvre inside the
   safety margin (gate path off by default). Open: surface-dependent braking, sensor latency,
   corridors and multiple obstacles for the recovery, and a platform that cannot reverse.
+  Delivered (phase 3, simulator and ROS wiring): context-memory checkpoint, the ROS node can run the
+  contextual controller, and a recorded-EEG steering x context study. Finding: decoder quality and
+  interface throughput dominate; the memory does not change completion time. Open: a real Gazebo run
+  of the contextual node, longer steering windows, per-participant bias calibration.
 - Next validation: add layouts and sensor-noise regimes beyond the seeded demonstration, and
   measure selector activity against total CPU time and control latency.
 

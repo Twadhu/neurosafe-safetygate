@@ -42,7 +42,9 @@ uses the motion that was actually sent.
 
 The ROS 2 EEG-to-Gazebo node uses this interface: accepted recorded LEFT / RIGHT probabilities
 bias the spiking selector, REST holds the robot, and odometry feedback updates the adaptive body
-model. This is offline replay, not continuous or live brain control.
+model. This is offline replay, not continuous or live brain control. The node can also run the
+contextual controller (`controller_kind:=contextual`) and persist its context memory to
+`context_checkpoint_path`; a corrupt or mismatched file starts cold. This path was not run under Gazebo.
 
 ## Safety policy stress testing
 

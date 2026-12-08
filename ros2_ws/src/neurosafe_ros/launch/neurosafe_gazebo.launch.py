@@ -18,6 +18,9 @@ def generate_launch_description():
     low_gain_end_x = LaunchConfiguration("low_gain_end_x")
     low_gain_forward_scale = LaunchConfiguration("low_gain_forward_scale")
     low_gain_turn_scale = LaunchConfiguration("low_gain_turn_scale")
+    controller_kind = LaunchConfiguration("controller_kind")
+    context_checkpoint_path = LaunchConfiguration("context_checkpoint_path")
+    enable_recovery = LaunchConfiguration("enable_recovery")
 
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -49,6 +52,11 @@ def generate_launch_description():
                 "low_gain_turn_scale": ParameterValue(
                     low_gain_turn_scale, value_type=float
                 ),
+                "controller_kind": ParameterValue(controller_kind, value_type=str),
+                "context_checkpoint_path": ParameterValue(
+                    context_checkpoint_path, value_type=str
+                ),
+                "enable_recovery": ParameterValue(enable_recovery, value_type=bool),
             }
         ],
         output="screen",
@@ -82,6 +90,9 @@ def generate_launch_description():
             DeclareLaunchArgument("low_gain_end_x", default_value="3.55"),
             DeclareLaunchArgument("low_gain_forward_scale", default_value="0.63"),
             DeclareLaunchArgument("low_gain_turn_scale", default_value="0.68"),
+            DeclareLaunchArgument("controller_kind", default_value="adaptive"),
+            DeclareLaunchArgument("context_checkpoint_path", default_value=""),
+            DeclareLaunchArgument("enable_recovery", default_value="false"),
             gazebo,
             bridge,
             neuromorphic_motor,

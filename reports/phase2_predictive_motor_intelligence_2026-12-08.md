@@ -75,4 +75,4 @@ Contexts are scalar surface gains in a one-dimensional corridor; the simulator h
 stopping-distance hazards are not tested. Next: add inertia and braking so prediction affects safety
 margins, drive the controller from the capped speed policy by default only after the time cost is
 accepted, evaluate the three-class EEG intent path on top of the contextual controller, then bench-test
-on a low-speed physical base. The new controller is not yet integrated into the live ROS node.
+on a low-speed physical base. The ROS node can run the contextual controller since phase 3 (not yet run under Gazebo).

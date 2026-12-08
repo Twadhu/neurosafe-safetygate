@@ -13,7 +13,8 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool, String
 
-from neurosafe.embodied.controller import MotorController, rate_code_probabilities
+from neurosafe.embodied.checkpoint import build_motor_controller, save_context_memory
+from neurosafe.embodied.controller import rate_code_probabilities
 from neurosafe.embodied.world import RADIUS, Observation, Pose
 from neurosafe.models import Command, Prediction, RobotContext
 from neurosafe.ros_adapter import (
@@ -45,6 +46,12 @@ class NeuromorphicMotorNode(Node):
         self.declare_parameter("low_gain_end_x", 3.55)
         self.declare_parameter("low_gain_forward_scale", 0.63)
         self.declare_parameter("low_gain_turn_scale", 0.68)
+        # "adaptive" keeps the phase-1 controller (default). "contextual" infers the floor from
+        # motion instead of the marker and can start from a saved, validated context memory.
+        self.declare_parameter("controller_kind", "adaptive")
+        self.declare_parameter("context_checkpoint_path", "")
+        self.declare_parameter("checkpoint_save_period_seconds", 30.0)
+        self.declare_parameter("enable_recovery", False)
 
         config_path = Path(str(self.get_parameter("config_path").value))
         try:
@@ -54,7 +61,14 @@ class NeuromorphicMotorNode(Node):
             config = SafetyGateConfig()
 
         self.input_gate = SafetyGate(config)
-        self.motor = MotorController("adaptive-spiking", gate_config=config)
+        self.motor, memory_status = build_motor_controller(
+            str(self.get_parameter("controller_kind").value),
+            config,
+            checkpoint=str(self.get_parameter("context_checkpoint_path").value) or None,
+            recovery=bool(self.get_parameter("enable_recovery").value),
+        )
+        self.checkpoint_path = str(self.get_parameter("context_checkpoint_path").value)
+        self.get_logger().info(f"Motor controller: {memory_status}")
         self.goal = (
             float(self.get_parameter("goal_x").value),
             float(self.get_parameter("goal_y").value),
@@ -106,9 +120,23 @@ class NeuromorphicMotorNode(Node):
         if not math.isfinite(period) or period <= 0:
             raise ValueError("control_period_seconds must be a finite positive number")
         self.timer = self.create_timer(period, self.control_tick)
+        save_period = float(self.get_parameter("checkpoint_save_period_seconds").value)
+        if hasattr(self.motor, "library") and self.checkpoint_path and save_period > 0:
+            self.create_timer(save_period, self.save_memory)
         self.get_logger().info(
             "Neuromorphic motor controller ready; waiting for odometry, lidar and EEG"
         )
+
+    def save_memory(self) -> None:
+        """Persist trusted contexts; a failed save must never disturb the control loop."""
+
+        library = getattr(self.motor, "library", None)
+        if library is None or not self.checkpoint_path:
+            return
+        try:
+            save_context_memory(library, self.checkpoint_path)
+        except OSError as exc:
+            self.get_logger().warning(f"Could not save context memory: {exc}")
 
     def on_odom(self, message: Odometry) -> None:
         position = message.pose.pose.position
@@ -494,6 +522,7 @@ def main(args=None) -> None:
         pass
     finally:
         node.publish_stop("node_shutdown")
+        node.save_memory()
         node.destroy_node()
         rclpy.shutdown()
 

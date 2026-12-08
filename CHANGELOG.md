@@ -23,6 +23,12 @@
   control back at 0.43 m; `recovery_study` runs it on fresh seeds 5000-5019. A NaN obstacle distance is
   now a hard stop. See `reports/phase2d_recovery_margin_2026-12-08.md`.
 
+- Add phase 3: save/load of the contextual motor memory (`embodied/checkpoint.py`, checksummed, atomic,
+  size-capped, cold start on any rejected file), the ROS motor node can now run the contextual controller
+  (`controller_kind`, `context_checkpoint_path`, `enable_recovery`; defaults unchanged), and a recorded-EEG
+  steering x context study on fresh seeds 6000-6014 (`python -m neurosafe.embodied.eeg_closed_loop`).
+  See `reports/phase3_eeg_context_memory_2026-12-08.md`.
+
 - Restrict learned motor selection to the authorized external intent; credit only the winning spiking neuron, and clear pending credit on confirmed HOLD and body-context transitions.
 - Apply the independent EEG quality veto to both benchmark policies and exclude rejected trials from final research-model fitting.
 - Expand paired simulator CI to 100 missions and add aggregate and per-scene safety/completion metrics; add a 30-participant recorded PhysioNet study workflow.
