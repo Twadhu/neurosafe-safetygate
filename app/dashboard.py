@@ -103,7 +103,7 @@ with eeg:
             x_label="Held-out participant",
             y_label="Balanced accuracy",
         )
-        st.dataframe(participants, use_container_width=True, hide_index=True)
+        st.dataframe(participants, width="stretch", hide_index=True)
         st.caption(
             "Every participant is tested only after all learned steps are fitted on other "
             "participants. Confidence thresholds are selected on a separate validation "
@@ -131,7 +131,7 @@ with tradeoffs:
                 "false_rejection_rate",
             ]
         ],
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
     st.caption("Every threshold is evaluated on the same generated scenarios and random seed.")
@@ -140,7 +140,7 @@ with robot:
     st.subheader("Deterministic differential-drive demonstration")
     robot_data = pd.DataFrame(asdict(record) for record in run_robot_demo())
     st.line_chart(robot_data.set_index("step")[["x", "y"]])
-    st.dataframe(robot_data, use_container_width=True, hide_index=True)
+    st.dataframe(robot_data, width="stretch", hide_index=True)
     st.caption(
         "This lightweight simulator validates command integration. Gazebo remains the target "
         "for higher-fidelity robot dynamics."
@@ -154,7 +154,7 @@ with log:
         default=sorted(data["gate_decision"].unique()),
     )
     filtered = data[data["gate_decision"].isin(selected_decisions)]
-    st.dataframe(filtered, use_container_width=True, hide_index=True)
+    st.dataframe(filtered, width="stretch", hide_index=True)
     st.download_button(
         "Download experiment CSV",
         data.to_csv(index=False),

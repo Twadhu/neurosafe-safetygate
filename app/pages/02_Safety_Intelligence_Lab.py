@@ -146,7 +146,7 @@ with st.sidebar:
     maximum_entropy = st.slider("Maximum normalized entropy", 0.30, 1.00, 0.95, 0.01)
     obstacle_limit = st.slider("Minimum obstacle clearance (m)", 0.10, 0.80, 0.35, 0.01)
     timeout_ms = st.slider("Command timeout (ms)", 100, 1500, 500, 50)
-    run_experiment = st.button("Run stress experiment", type="primary", use_container_width=True)
+    run_experiment = st.button("Run stress experiment", type="primary", width="stretch")
     st.caption(
         "All rates describe a synthetic test generator. They are not measured EEG or "
         "real-world fault frequencies."
@@ -258,7 +258,7 @@ with overview:
         margin={"l": 20, "r": 20, "t": 30, "b": 30},
         legend={"orientation": "h", "y": 1.12},
     )
-    st.plotly_chart(figure, use_container_width=True)
+    st.plotly_chart(figure, width="stretch")
     st.caption(
         "Each point replays the exact same generated scenarios with a different confidence "
         "threshold. Higher coverage means fewer commands are stopped. This is a risk-coverage "
@@ -277,7 +277,7 @@ with overview:
                 "restrict_threshold": "{:.2f}",
             }
         ),
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 
@@ -314,8 +314,8 @@ with failures:
             template="plotly_white",
             margin={"l": 20, "r": 20, "t": 30, "b": 90},
         )
-        st.plotly_chart(chart, use_container_width=True)
-        st.dataframe(breakdown, use_container_width=True, hide_index=True)
+        st.plotly_chart(chart, width="stretch")
+        st.dataframe(breakdown, width="stretch", hide_index=True)
 
     high_conf_cols = st.columns(2)
     high_conf_cols[0].metric(
@@ -370,7 +370,7 @@ with trace:
     frame = pd.DataFrame([record.__dict__ for record in records])
     if only_unsafe:
         frame = frame[(frame["direct_unsafe"]) | (frame["gate_decision"] == "SAFE_STOP")]
-    st.dataframe(frame.head(100), use_container_width=True, hide_index=True)
+    st.dataframe(frame.head(100), width="stretch", hide_index=True)
 
 with eeg:
     st.subheader("Replay real recorded EEG through SafetyGate")
@@ -565,7 +565,7 @@ with eeg:
             template="plotly_white",
             margin={"l": 20, "r": 20, "t": 30, "b": 30},
         )
-        st.plotly_chart(policy_figure, use_container_width=True)
+        st.plotly_chart(policy_figure, width="stretch")
         st.dataframe(
             policy_frame.style.format(
                 {
@@ -576,7 +576,7 @@ with eeg:
                     "unsafe_command_rate": "{:.1%}",
                 }
             ),
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
 
@@ -626,7 +626,7 @@ with eeg:
             f"**Speed scale:** {selected_eeg_trial['speed_scale']:.2f} "
             "(a replay policy value, not measured robot speed)"
         )
-        st.dataframe(pd.DataFrame(eeg_summary["participant_results"]), use_container_width=True)
+        st.dataframe(pd.DataFrame(eeg_summary["participant_results"]), width="stretch")
 
         eeg_payload = {
             "dataset": eeg_summary["dataset"],
@@ -653,21 +653,21 @@ with eeg:
             pd.DataFrame(eeg_trials).to_csv(index=False).encode("utf-8"),
             file_name="neurosafe_recorded_eeg_replay.csv",
             mime="text/csv",
-            use_container_width=True,
+            width="stretch",
         )
         download_cols[1].download_button(
             "Download recorded EEG summary JSON",
             json.dumps(eeg_payload, indent=2),
             file_name="neurosafe_recorded_eeg_summary.json",
             mime="application/json",
-            use_container_width=True,
+            width="stretch",
         )
         download_cols[2].download_button(
             "Download Gazebo SafetyGate config",
             json.dumps(eeg_result["gazebo_gate_config"], indent=2),
             file_name="neurosafe_recorded_eeg_safety_config.json",
             mime="application/json",
-            use_container_width=True,
+            width="stretch",
         )
         st.warning(
             "Interpretation boundary: these are prerecorded, visually cued motor-imagery "
@@ -684,14 +684,14 @@ export_cols[0].download_button(
     records_to_csv(records),
     file_name="neurosafe_stress_trials.csv",
     mime="text/csv",
-    use_container_width=True,
+    width="stretch",
 )
 export_cols[1].download_button(
     "Download risk-coverage CSV",
     sweep_to_csv(sweep),
     file_name="neurosafe_risk_coverage.csv",
     mime="text/csv",
-    use_container_width=True,
+    width="stretch",
 )
 summary_payload = {
     "data_source": "synthetic controlled fault injection",
@@ -713,7 +713,7 @@ export_cols[2].download_button(
     json.dumps(summary_payload, indent=2),
     file_name="neurosafe_stress_summary.json",
     mime="application/json",
-    use_container_width=True,
+    width="stretch",
 )
 
 st.caption(

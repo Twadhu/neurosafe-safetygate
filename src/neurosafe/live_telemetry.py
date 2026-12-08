@@ -333,7 +333,7 @@ class RosTelemetryBridge:
             import rclpy
             from geometry_msgs.msg import Twist
             from nav_msgs.msg import Odometry
-            from rclpy.exceptions import RCLError
+            from rclpy.impl.implementation_singleton import rclpy_implementation
             from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
             from rclpy.qos import qos_profile_sensor_data
             from sensor_msgs.msg import LaserScan
@@ -341,11 +341,13 @@ class RosTelemetryBridge:
         except ImportError as exc:
             raise RuntimeError(
                 "ROS 2 Python packages are unavailable. Run this dashboard in the "
-                "ROS 2 Jazzy environment after sourcing /opt/ros/jazzy/setup.bash."
+                f"ROS 2 Jazzy environment after sourcing /opt/ros/jazzy/setup.bash. Details: {exc}"
             ) from exc
 
         self._rclpy = rclpy
-        self._ros_errors = (RuntimeError, OSError, RCLError, ExternalShutdownException)
+        self._ros_errors = (
+            RuntimeError, OSError, rclpy_implementation.RCLError, ExternalShutdownException
+        )
         self.buffer = LiveTelemetryBuffer()
         try:
             if not rclpy.ok():

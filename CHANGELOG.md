@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fix the ROS 2 Jazzy telemetry bridge exception import, add responsive live cockpit cards and
+  full-width 3D scene, distinguish measured velocity from commanded velocity, and update
+  dashboard dependencies and Streamlit width APIs.
+
 - Add phase 2: `ContextLibrary` infers body context from prediction error (no floor marker) with
   recall, novelty creation, merging, stall detection and a bounded checkpoint; add
   `PredictiveMotorController`, a forward model, and an opt-in `predictive_clearance` mode that sweeps

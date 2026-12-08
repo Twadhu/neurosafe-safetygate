@@ -10,6 +10,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from neurosafe import live_telemetry
+from neurosafe.dashboard_layout import METRIC_CSS, metric_grid
 
 
 st.set_page_config(
@@ -22,15 +23,8 @@ st.markdown(
     """
     <style>
     .block-container {max-width: 1680px; padding-top: 1.25rem; padding-bottom: 2rem;}
-    [data-testid="stMetric"] {
-        background: #101c2b; border: 1px solid #263a50;
-        padding: 12px 14px; border-radius: 12px;
-    }
-    [data-testid="stMetricLabel"] {color: #9eb2c8;}
-    [data-testid="stMetricValue"] {color: #eef6ff;}
-    div[data-testid="stVerticalBlockBorderWrapper"] {border-color: #263a50;}
     </style>
-    """,
+    """ + METRIC_CSS,
     unsafe_allow_html=True,
 )
 
@@ -41,6 +35,10 @@ def create_ros_bridge() -> live_telemetry.RosTelemetryBridge | dict[str, str]:
         return live_telemetry.RosTelemetryBridge()
     except (ImportError, OSError, RuntimeError) as exc:
         return {"error": str(exc)}
+
+
+def _metrics(*items: tuple[str, typing.Any]) -> None:
+    st.markdown(metric_grid(items), unsafe_allow_html=True)
 
 
 def _number(value: typing.Any, default: float = 0.0) -> float:
@@ -366,22 +364,6 @@ def build_robot_scene(snapshot: dict[str, typing.Any]) -> go.Figure:
                 name="SafetyGate stop envelope",
             )
         )
-    clearance = status.get("swept_clearance_m")
-    safety_label = f"EEG gate: {eeg_gate} · Motion gate: {motion_gate}"
-    if clearance is not None:
-        safety_label += f" · swept clearance {_number(clearance):.2f} m"
-    figure.add_trace(
-        go.Scatter3d(
-            x=[x],
-            y=[y],
-            z=[z + 0.84],
-            mode="text",
-            text=[safety_label],
-            textfont={"color": motion_color, "size": 12},
-            name="Live safety state",
-        )
-    )
-
     figure.add_trace(
         go.Scatter3d(
             x=[4.8],
@@ -396,18 +378,23 @@ def build_robot_scene(snapshot: dict[str, typing.Any]) -> go.Figure:
     )
     figure.update_layout(
         template="plotly_dark",
-        height=560,
-        margin={"l": 0, "r": 0, "t": 10, "b": 0},
+        height=500,
+        margin={"l": 8, "r": 8, "t": 32, "b": 8},
+        annotations=[{
+            "text": f"Gate state: {overall_gate}",
+            "xref": "paper", "yref": "paper", "x": 0.5, "y": 1.04,
+            "showarrow": False, "font": {"color": motion_color, "size": 14},
+        }],
         paper_bgcolor="#0b1420",
         plot_bgcolor="#0b1420",
-        legend={"orientation": "h", "y": -0.06},
+        showlegend=False,
         uirevision="neurosafe-live-scene",
         scene={
             "xaxis": {"title": "East (m)", "range": [-0.8, 5.4], "backgroundcolor": "#0b1420"},
             "yaxis": {"title": "North (m)", "range": [-2.4, 2.8], "backgroundcolor": "#0b1420"},
             "zaxis": {"title": "Height (m)", "range": [0, 1.2], "backgroundcolor": "#0b1420"},
             "aspectmode": "data",
-            "camera": {"eye": {"x": 1.65, "y": -2.15, "z": 1.55}},
+            "camera": {"eye": {"x": 1.85, "y": -2.35, "z": 1.85}},
         },
     )
     return figure
@@ -421,8 +408,9 @@ def build_probability_figure(eeg: dict[str, typing.Any] | None) -> go.Figure:
     values = [_number(probabilities.get(label)) for label in labels]
     figure = go.Figure(
         go.Bar(
-            x=["REST / STOP", "LEFT", "RIGHT"],
-            y=values,
+            y=["REST / STOP", "LEFT", "RIGHT"],
+            x=values,
+            orientation="h",
             marker_color=["#43c6a4", "#5da9f6", "#f2b85d"],
             text=[f"{value:.0%}" for value in values],
             textposition="outside",
@@ -430,11 +418,12 @@ def build_probability_figure(eeg: dict[str, typing.Any] | None) -> go.Figure:
     )
     figure.update_layout(
         template="plotly_dark",
-        height=245,
-        margin={"l": 20, "r": 12, "t": 12, "b": 25},
+        height=270,
+        margin={"l": 12, "r": 28, "t": 24, "b": 40},
         paper_bgcolor="#0b1420",
         plot_bgcolor="#0b1420",
-        yaxis={"range": [0, 1.12], "title": "Probability"},
+        xaxis={"range": [0, 1.18], "tickformat": ".0%", "title": "Probability"},
+        yaxis={"autorange": "reversed", "automargin": True},
         showlegend=False,
     )
     return figure
@@ -971,7 +960,7 @@ with st.sidebar:
     st.caption("ROS 2 topics")
     for label, topic in live_telemetry.TOPICS.items():
         st.code(f"{label}: {topic}", language=None)
-    if st.button("Reconnect ROS 2", use_container_width=True):
+    if st.button("Reconnect ROS 2", width="stretch"):
         if not isinstance(bridge, dict):
             bridge.close()
         create_ros_bridge.clear()
@@ -993,7 +982,7 @@ python -m streamlit run app/embodied_simulator.py""",
         "Run the Gazebo launch in another terminal, using the EEG replay CSV and "
         "SafetyGate configuration described in docs/ros2_gazebo.md."
     )
-    st.plotly_chart(build_robot_scene({}), use_container_width=True, theme=None)
+    st.plotly_chart(build_robot_scene({}), width="stretch", theme=None)
     st.caption(
         "Static 3D scene preview only. No EEG, LiDAR, odometry or robot-motion data "
         "is being received in this environment."
@@ -1045,51 +1034,53 @@ def live_dashboard() -> None:
     neural_activity = status.get("neural_activity") or {}
     swept_clearance = status.get("swept_clearance_m")
     nearest_return = status.get("closest_obstacle_m")
-    speed = _number(
-        status.get("linear_x_mps"),
-        _number(cmd_vel.get("linear_x_mps"), _number(odometry.get("linear_x_mps"))),
+    measured_speed = odometry.get("linear_x_mps")
+    published_speed = cmd_vel.get("linear_x_mps")
+    st.subheader("Live status")
+    _metrics(
+        ("Decoded EEG command", command_label),
+        ("EEG confidence", f"{confidence:.1%}" if eeg else "Waiting"),
+        ("EEG input gate", gate_decision),
+        ("Motion SafetyGate", motor_decision),
+        ("Measured forward velocity",
+         f"{_number(measured_speed):.3f} m/s" if measured_speed is not None else "Waiting"),
+        ("Published forward command",
+         f"{_number(published_speed):.3f} m/s" if published_speed is not None else "Waiting"),
+        ("Swept clearance",
+         f"{_number(swept_clearance):.2f} m" if swept_clearance is not None else "N/A"),
     )
-    metrics = st.columns(6)
-    metrics[0].metric("Decoded EEG command", command_label)
-    metrics[1].metric("EEG confidence", f"{confidence:.1%}")
-    metrics[2].metric("EEG input gate", gate_decision)
-    metrics[3].metric("Motion SafetyGate", motor_decision)
-    metrics[4].metric("Robot speed", f"{speed:.3f} m/s")
-    metrics[5].metric(
-        "Swept clearance",
-        f"{_number(swept_clearance):.2f} m" if swept_clearance is not None else "N/A",
+    st.caption("Measured velocity comes from simulated odometry, not the published command.")
+    st.subheader("Motor decision pipeline")
+    _metrics(
+        ("EEG prediction", command_label),
+        ("Intent after gate", status.get("gated_intent", "WAITING")),
+        ("Spiking motor skill", status.get("motor_skill", "WAITING")),
+        ("Motor decision", motor_decision),
+        ("Body context", status.get("body_zone", "WAITING")),
     )
-
-    pipeline = st.columns(5)
-    pipeline[0].metric("EEG prediction", command_label)
-    pipeline[1].metric("Intent after gate", status.get("gated_intent", "WAITING"))
-    pipeline[2].metric("Spiking motor skill", status.get("motor_skill", "WAITING"))
-    pipeline[3].metric("Motor decision", motor_decision)
-    pipeline[4].metric("Body context", status.get("body_zone", "WAITING"))
 
     cockpit, learning, diagnostics = st.tabs(
         ["3D live cockpit", "Neural activity & body learning", "Sensors & decision audit"]
     )
 
     with cockpit:
-        scene_col, eeg_col = st.columns([1.7, 1.0], gap="large")
-        with scene_col:
-            st.subheader("3D Gazebo digital twin")
-            st.plotly_chart(
-                build_robot_scene(snapshot),
-                use_container_width=True,
-                theme=None,
-                config={"displaylogo": False, "scrollZoom": True},
-            )
-            st.caption(
-                "3D reconstruction from Gazebo world geometry, live odometry and LiDAR returns. "
-                "This is not a camera feed from Gazebo."
-            )
+        st.subheader("3D Gazebo digital twin")
+        st.plotly_chart(
+            build_robot_scene(snapshot),
+            width="stretch",
+            theme=None,
+            config={"displaylogo": False, "scrollZoom": True},
+        )
+        st.caption(
+            "3D reconstruction from Gazebo geometry, live odometry and LiDAR; not a camera feed. "
+            "Blue: robot · amber: gain zone · red: obstacle / LiDAR · teal: odometry trail."
+        )
+        eeg_col, gate_col = st.columns(2, gap="medium")
         with eeg_col:
             st.subheader("Decoded EEG probabilities")
             st.plotly_chart(
                 build_probability_figure(eeg),
-                use_container_width=True,
+                width="stretch",
                 theme=None,
                 config={"displaylogo": False},
             )
@@ -1097,10 +1088,8 @@ def live_dashboard() -> None:
                 f"Participant: {eeg.get('participant', 'not reported')} · "
                 f"Trial: {eeg.get('trial', 'not reported')}"
             )
+        with gate_col:
             st.subheader("Two-stage SafetyGate decisions")
-            gate_columns = st.columns(2)
-            gate_columns[0].metric("EEG intent gate", gate_decision)
-            gate_columns[1].metric("Motion clearance gate", motor_decision)
             st.markdown(
                 f"**EEG gate:** :{_decision_color(gate_decision)}[{gate_decision}]"
             )
@@ -1119,13 +1108,14 @@ def live_dashboard() -> None:
                 for reason in eeg_reasons:
                     st.write(f"• {reason}")
             st.write(f"Motor skill: **{status.get('motor_skill', 'not reported')}**")
+            st.caption("EXECUTE may authorize STOP; check the intent and motor skill.")
             st.write(status.get("motion_gate_reason", status.get("motor_reason", "Waiting for motion gate.")))
 
     with learning:
         st.subheader("1. EEG signal encoding")
         st.plotly_chart(
             build_eeg_rate_code_figure(neural_activity),
-            use_container_width=True,
+            width="stretch",
             theme=None,
             config={"displaylogo": False},
         )
@@ -1137,23 +1127,24 @@ def live_dashboard() -> None:
         st.subheader("2. Active spiking motor-cell population")
         st.plotly_chart(
             build_neural_network_figure(neural_activity),
-            use_container_width=True,
+            width="stretch",
             theme=None,
             config={"displaylogo": False},
         )
         active_cells = neural_activity.get("fired_neurons", [])
         selected_cell = neural_activity.get("selected_neuron", "wait")
         spike_age = neural_activity.get("last_spike_age_s")
-        cell_metrics = st.columns(4)
-        cell_metrics[0].metric("Cells fired at last update", len(active_cells))
-        cell_metrics[1].metric("Selected motor cell", selected_cell)
-        cell_metrics[2].metric(
-            "Gate-approved EEG drive",
-            f"{_number(neural_activity.get('gated_intent_rate')):.2f}",
-        )
-        cell_metrics[3].metric(
-            "Last spike age",
-            f"{_number(spike_age):.2f} s" if spike_age is not None else "No spike yet",
+        _metrics(
+            ("Cells fired at last update", len(active_cells)),
+            ("Selected motor cell", selected_cell),
+            (
+                "Gate-approved EEG drive",
+                f"{_number(neural_activity.get('gated_intent_rate')):.2f}",
+            ),
+            (
+                "Last spike age",
+                f"{_number(spike_age):.2f} s" if spike_age is not None else "No spike yet",
+            ),
         )
         st.caption(
             "The rate-coded LEFT / RIGHT intensity modulates the gate-approved motor-candidate "
@@ -1162,16 +1153,17 @@ def live_dashboard() -> None:
         )
         st.divider()
         st.subheader("3. Event-driven spiking motor selector")
-        neural_metrics = st.columns(4)
-        neural_metrics[0].metric("Spiking events", int(_number(status.get("spiking_events"))))
-        neural_metrics[1].metric("Spikes", int(_number(status.get("spikes"))))
-        neural_metrics[2].metric("Selector updates", int(_number(status.get("spiking_updates"))))
-        neural_metrics[3].metric(
-            "Body-model updates", int(_number(status.get("body_model_updates")))
+        _metrics(
+            ("Spiking events", int(_number(status.get("spiking_events")))),
+            ("Spikes", int(_number(status.get("spikes")))),
+            ("Selector updates", int(_number(status.get("spiking_updates")))),
+            (
+                "Body-model updates", int(_number(status.get("body_model_updates")))
+            ),
         )
         st.plotly_chart(
             build_neural_figure(history),
-            use_container_width=True,
+            width="stretch",
             theme=None,
             config={"displaylogo": False},
         )
@@ -1187,29 +1179,30 @@ def live_dashboard() -> None:
             for skill in ("advance", "arc_left", "arc_right", "pivot_left", "pivot_right")
         ]
         numeric_weights = [value for value in numeric_weights if math.isfinite(value)]
-        plasticity_metrics = st.columns(5)
-        plasticity_metrics[0].metric(
-            "Plasticity mode", "ON" if neural_activity.get("plasticity_enabled", True) else "OFF"
-        )
-        plasticity_metrics[1].metric(
-            "Synaptic updates", int(_number(neural_activity.get("plasticity_updates")))
-        )
         last_reward = neural_activity.get("last_motor_reward")
-        plasticity_metrics[2].metric(
-            "Last motor reward",
-            f"{_number(last_reward):+.3f}" if last_reward is not None else "Waiting",
-        )
-        plasticity_metrics[3].metric(
-            "Minimum skill weight",
-            f"{min(numeric_weights):.3f}" if numeric_weights else "Waiting",
-        )
-        plasticity_metrics[4].metric(
-            "Maximum skill weight",
-            f"{max(numeric_weights):.3f}" if numeric_weights else "Waiting",
+        _metrics(
+            (
+                "Plasticity mode", "ON" if neural_activity.get("plasticity_enabled", True) else "OFF"
+            ),
+            (
+                "Synaptic updates", int(_number(neural_activity.get("plasticity_updates")))
+            ),
+            (
+                "Last motor reward",
+                f"{_number(last_reward):+.3f}" if last_reward is not None else "Waiting",
+            ),
+            (
+                "Minimum skill weight",
+                f"{min(numeric_weights):.3f}" if numeric_weights else "Waiting",
+            ),
+            (
+                "Maximum skill weight",
+                f"{max(numeric_weights):.3f}" if numeric_weights else "Waiting",
+            ),
         )
         st.plotly_chart(
             build_plasticity_figure(history),
-            use_container_width=True,
+            width="stretch",
             theme=None,
             config={"displaylogo": False},
         )
@@ -1220,22 +1213,23 @@ def live_dashboard() -> None:
         )
         st.divider()
         st.subheader("Adaptive body model")
-        body_metrics = st.columns(4)
-        body_metrics[0].metric(
-            "Learned forward gain", f"{_number(status.get('body_forward_gain'), 1.0):.3f}"
-        )
-        body_metrics[1].metric(
-            "Learned turn gain", f"{_number(status.get('body_turn_gain'), 1.0):.3f}"
-        )
-        body_metrics[2].metric(
-            "Applied forward scale", f"{_number(status.get('plant_forward_scale'), 1.0):.3f}"
-        )
-        body_metrics[3].metric(
-            "Applied turn scale", f"{_number(status.get('plant_turn_scale'), 1.0):.3f}"
+        _metrics(
+            (
+                "Learned forward gain", f"{_number(status.get('body_forward_gain'), 1.0):.3f}"
+            ),
+            (
+                "Learned turn gain", f"{_number(status.get('body_turn_gain'), 1.0):.3f}"
+            ),
+            (
+                "Applied forward scale", f"{_number(status.get('plant_forward_scale'), 1.0):.3f}"
+            ),
+            (
+                "Applied turn scale", f"{_number(status.get('plant_turn_scale'), 1.0):.3f}"
+            ),
         )
         st.plotly_chart(
             build_adaptation_figure(history),
-            use_container_width=True,
+            width="stretch",
             theme=None,
             config={"displaylogo": False},
         )
@@ -1253,7 +1247,7 @@ def live_dashboard() -> None:
         for column, (phase_key, phase_title) in zip(phase_columns, phase_titles):
             phase = phases[phase_key]
             with column:
-                st.metric(f"{phase_title} · samples", len(phase))
+                _metrics((f"{phase_title} · samples", len(phase)))
                 forward_gain = _phase_mean(phase, "body_forward_gain")
                 turn_gain = _phase_mean(phase, "body_turn_gain")
                 st.caption(
@@ -1269,30 +1263,31 @@ def live_dashboard() -> None:
         forward_measurement = status.get("body_measured_forward_mps")
         turn_prediction = status.get("body_predicted_turn_radps")
         turn_measurement = status.get("body_measured_turn_radps")
-        feedback_metrics = st.columns(4)
-        feedback_metrics[0].metric(
-            "Predicted forward",
-            f"{_number(forward_prediction):.3f} m/s"
-            if forward_prediction is not None else "Waiting",
-        )
-        feedback_metrics[1].metric(
-            "Measured forward",
-            f"{_number(forward_measurement):.3f} m/s"
-            if forward_measurement is not None else "Waiting",
-        )
-        feedback_metrics[2].metric(
-            "Predicted turn",
-            f"{_number(turn_prediction):.3f} rad/s"
-            if turn_prediction is not None else "Waiting",
-        )
-        feedback_metrics[3].metric(
-            "Measured turn",
-            f"{_number(turn_measurement):.3f} rad/s"
-            if turn_measurement is not None else "Waiting",
+        _metrics(
+            (
+                "Predicted forward",
+                f"{_number(forward_prediction):.3f} m/s"
+                if forward_prediction is not None else "Waiting",
+            ),
+            (
+                "Measured forward",
+                f"{_number(forward_measurement):.3f} m/s"
+                if forward_measurement is not None else "Waiting",
+            ),
+            (
+                "Predicted turn",
+                f"{_number(turn_prediction):.3f} rad/s"
+                if turn_prediction is not None else "Waiting",
+            ),
+            (
+                "Measured turn",
+                f"{_number(turn_measurement):.3f} rad/s"
+                if turn_measurement is not None else "Waiting",
+            ),
         )
         st.plotly_chart(
             build_body_feedback_figure(history),
-            use_container_width=True,
+            width="stretch",
             theme=None,
             config={"displaylogo": False},
         )
@@ -1300,7 +1295,7 @@ def live_dashboard() -> None:
             st.subheader("EEG command probability over replay")
             st.plotly_chart(
                 build_eeg_history_figure(eeg_history),
-                use_container_width=True,
+                width="stretch",
                 theme=None,
             )
 
@@ -1325,12 +1320,12 @@ def live_dashboard() -> None:
                     "State": state,
                 }
             )
-        st.dataframe(pd.DataFrame(topic_rows), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(topic_rows), width="stretch", hide_index=True)
 
         st.subheader("SafetyGate event timeline")
         st.plotly_chart(
             build_safety_history_figure(history),
-            use_container_width=True,
+            width="stretch",
             theme=None,
             config={"displaylogo": False},
         )
@@ -1340,32 +1335,33 @@ def live_dashboard() -> None:
         )
 
         st.subheader("LiDAR and motion")
-        sensor_metrics = st.columns(5)
-        sensor_metrics[0].metric(
-            "Valid LiDAR beams",
-            f"{int(_number(status.get('lidar_valid_beams')))}/"
-            f"{int(_number(status.get('lidar_total_beams')))}",
-        )
-        sensor_metrics[1].metric(
-            "Nearest return",
+        _metrics(
             (
-                f"{_number(status.get('closest_obstacle_m')):.2f} m"
-                if status.get("closest_obstacle_m") is not None
-                else "Not reported"
+                "Valid LiDAR beams",
+                f"{int(_number(status.get('lidar_valid_beams')))}/"
+                f"{int(_number(status.get('lidar_total_beams')))}",
             ),
-        )
-        sensor_metrics[2].metric(
-            "Odometry age",
-            _age_label(ages.get("odometry")),
-        )
-        sensor_metrics[3].metric(
-            "Scan age",
-            _age_label(ages.get("scan")),
-        )
-        sensor_metrics[4].metric(
-            "Swept-path clearance",
-            f"{_number(swept_clearance):.2f} m"
-            if swept_clearance is not None else "Not reported",
+            (
+                "Nearest return",
+                (
+                    f"{_number(status.get('closest_obstacle_m')):.2f} m"
+                    if status.get("closest_obstacle_m") is not None
+                    else "Not reported"
+                ),
+            ),
+            (
+                "Odometry age",
+                _age_label(ages.get("odometry")),
+            ),
+            (
+                "Scan age",
+                _age_label(ages.get("scan")),
+            ),
+            (
+                "Swept-path clearance",
+                f"{_number(swept_clearance):.2f} m"
+                if swept_clearance is not None else "Not reported",
+            ),
         )
         motion_col, eeg_health_col = st.columns(2)
         with motion_col:

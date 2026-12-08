@@ -140,7 +140,7 @@ with st.sidebar:
         mode = st.selectbox("Controller", MODES, index=2, format_func=MODE_LABELS.get)
         seed = st.number_input("Simulation seed", min_value=0, max_value=99999, value=42)
         destination = st.selectbox("Delivery station", ("Centre", "Upper", "Lower"))
-        reset = st.form_submit_button("Reset mission", use_container_width=True)
+        reset = st.form_submit_button("Reset mission", width="stretch")
     block = st.toggle("Block the direct route")
     slip = st.toggle("Change traction in the marked section")
     cut = st.toggle("Disconnect pose / range sensors")
@@ -165,15 +165,15 @@ run_col.button(
     on_click=toggle_run,
     disabled=mission.finished,
     type="primary",
-    use_container_width=True,
+    width="stretch",
 )
 step_once = step_col.button(
-    "Single step", disabled=mission.finished or st.session_state.running, use_container_width=True
+    "Single step", disabled=mission.finished or st.session_state.running, width="stretch"
 )
 advance = advance_col.button(
     "Advance 1 second",
     disabled=mission.finished or st.session_state.running,
-    use_container_width=True,
+    width="stretch",
 )
 if step_once or advance:
     for _ in range(10 if advance else 1):
@@ -203,7 +203,7 @@ def live_panel() -> None:
     metrics[2].metric("Goal distance", f"{stats['goal_error_m']:.2f} m")
     metrics[3].metric("Contacts", stats["collisions"])
     map_col, control_col = st.columns([2, 1])
-    map_col.plotly_chart(arena(mission, slip), use_container_width=True, theme=None)
+    map_col.plotly_chart(arena(mission, slip), width="stretch", theme=None)
     with control_col:
         st.subheader("SafetyGate decision")
         st.markdown(f"**{decision.decision.value}** · {decision.skill.replace('_', ' ')}")
@@ -268,7 +268,7 @@ with st.expander("Compare controllers on the combined scenario"):
                 }
                 for row in st.session_state.comparison
             ],
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
 st.caption(
