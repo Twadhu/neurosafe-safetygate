@@ -18,7 +18,7 @@ from pathlib import Path
 from random import Random
 from statistics import mean
 
-from ..models import Decision
+from ..models import Command, Decision
 from ..robot_simulator import CircleObstacle
 from .context import ContextLibrary, PredictiveMotorController, predict_pose
 from .controller import SAFE_MARGIN, BrakeEstimator, MotorController
@@ -190,11 +190,14 @@ class ShiftMission:
     def __init__(self, family: str, seed: int, arm: str,
                  library: ContextLibrary | None = None,
                  scenario: ShiftScenario | None = None,
-                 dynamics: Dynamics | None = None, **braking) -> None:
+                 dynamics: Dynamics | None = None, intent_source=None,
+                 max_ticks: int = MAX_TICKS, **braking) -> None:
         """``dynamics`` is what the controller believes about its actuators; the world's true
         inertia comes from the scenario. None means the controller assumes an instant body.
         ``braking`` options (``braking_gain_floor``, ``sight_m``, ``stop_margin_m``,
-        ``learn_braking``) go to the controller."""
+        ``learn_braking``, ``recovery``) go to the controller. ``intent_source`` (see
+        ``eeg_closed_loop``) supplies a gated EEG-style intent every tick; None keeps the
+        controller fully autonomous."""
 
         if arm not in ARMS:
             raise ValueError(f"unknown arm: {arm}")
@@ -213,6 +216,11 @@ class ShiftMission:
             self.controller = MotorController(mode, dynamics=dynamics, **braking)
         self.goal = DESTINATION
         self.finished = False
+        if not isinstance(max_ticks, int) or max_ticks < 1:
+            raise ValueError("max_ticks must be a positive integer")
+        self.intent_source = intent_source
+        self.max_ticks = max_ticks
+        self.hold_ticks = 0
         self.margin_violations = 0
         self.margin_exits = 0
         self.margin_peak_speed = 0.0
@@ -260,7 +268,14 @@ class ShiftMission:
         if self._forecast is not None and 0.01 <= now - self._forecast_time <= DT * 1.25:
             self.errors.append(hypot(observed.pose.x - self._forecast.x,
                                      observed.pose.y - self._forecast.y))
-        action = self.controller.step(observed, self.goal, now)
+        if self.intent_source is None:
+            action = self.controller.step(observed, self.goal, now)
+        else:
+            need = self.intent_source.need(observed.pose, self.controller.route, self.goal)
+            intent, confidence = self.intent_source.sample(now, need)
+            self.hold_ticks += intent == Command.STOP
+            action = self.controller.step(observed, self.goal, now, intent=intent,
+                                          intent_confidence=confidence)
         before = self.world.pose
         self.world.advance(action.motion, obstacles)
         speed = hypot(self.world.pose.x - before.x, self.world.pose.y - before.y) / DT
@@ -287,7 +302,7 @@ class ShiftMission:
             self._forecast_time = now
         else:
             self._forecast = None
-        self.finished = (self.reached_goal or self.world.tick >= MAX_TICKS
+        self.finished = (self.reached_goal or self.world.tick >= self.max_ticks
                          or bool(self.world.collisions) or self.halted_safely)
 
     def run(self) -> dict:
@@ -300,6 +315,7 @@ class ShiftMission:
             "time_s": self.world.time, "collisions": self.world.collisions,
             "margin_violations": int(self.margin_violations),
             "margin_exits": int(self.margin_exits),
+            "hold_ticks": int(self.hold_ticks),
             "margin_peak_speed_mps": round(self.margin_peak_speed, 4),
             "recovery_ticks": int(self.recovery_ticks),
             "recovery_peak_speed_mps": round(self.recovery_peak_speed, 4),

@@ -49,6 +49,14 @@ jobs:
             artifacts/shift_inertia_study.json
             artifacts/shift_recovery_study.json
           if-no-files-found: error
+      - name: Run recorded-EEG x contextual-memory closed-loop study
+        run: python -m neurosafe.embodied.eeg_closed_loop
+      - name: Upload EEG x context study
+        uses: actions/upload-artifact@v4
+        with:
+          name: embodied-eeg-context-study
+          path: artifacts/shift_eeg_context_study.json
+          if-no-files-found: error
       - run: python -m compileall -q src app ros2_ws/src/neurosafe_ros
       - run: python -c "import xml.etree.ElementTree as ET; ET.parse('ros2_ws/src/neurosafe_ros/package.xml'); ET.parse('ros2_ws/src/neurosafe_ros/worlds/neurosafe_world.sdf')"
       - run: pip install build && python -m build
