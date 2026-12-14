@@ -7,6 +7,8 @@ from pathlib import Path
 
 from .models import Command, Decision, Prediction, RobotContext, SafetyResult
 
+FUTURE_TOLERANCE_S = 0.05  # same clock-skew allowance as the ROS adapter
+
 
 @dataclass(frozen=True)
 class SafetyGateConfig:
@@ -38,10 +40,13 @@ class SafetyGateConfig:
             raise ValueError("maximum_entropy must be between 0 and 1")
         if not 0 <= self.restricted_speed_scale <= 1:
             raise ValueError("restricted_speed_scale must be between 0 and 1")
-        if self.command_timeout_ms < 1:
-            raise ValueError("command_timeout_ms must be positive")
-        if self.minimum_obstacle_distance_m < 0:
-            raise ValueError("minimum_obstacle_distance_m cannot be negative")
+        # NaN compares false with everything, so a NaN here used to switch a check off silently.
+        if not isfinite(self.command_timeout_ms) or self.command_timeout_ms < 1:
+            raise ValueError("command_timeout_ms must be finite and positive")
+        if not isfinite(self.minimum_obstacle_distance_m) or self.minimum_obstacle_distance_m < 0:
+            raise ValueError("minimum_obstacle_distance_m must be finite and non-negative")
+        if not isfinite(self.normal_speed_mps) or self.normal_speed_mps <= 0:
+            raise ValueError("normal_speed_mps must be finite and positive")
         for name in ("recovery_floor_m", "recovery_max_speed_mps", "recovery_max_turn_rps",
                      "recovery_min_gain_m"):
             value = getattr(self, name)
@@ -84,8 +89,14 @@ class SafetyGate:
             hard_stop_reasons.append("emergency_stop_active")
         if not context.communication_ok:
             hard_stop_reasons.append("communication_failure")
-        if (context.now - prediction.created_at) * 1000 > self.config.command_timeout_ms:
-            hard_stop_reasons.append("stale_command")
+        if not (isfinite(context.now) and isfinite(prediction.created_at)):
+            hard_stop_reasons.append("invalid_timestamp")
+        else:
+            age_s = context.now - prediction.created_at
+            if age_s * 1000 > self.config.command_timeout_ms:
+                hard_stop_reasons.append("stale_command")
+            elif age_s < -FUTURE_TOLERANCE_S:
+                hard_stop_reasons.append("timestamp_in_future")
         if not prediction.valid:
             hard_stop_reasons.append("invalid_probabilities")
         if (

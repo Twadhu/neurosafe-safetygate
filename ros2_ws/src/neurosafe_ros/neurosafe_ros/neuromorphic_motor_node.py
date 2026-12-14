@@ -16,7 +16,8 @@ from std_msgs.msg import Bool, String
 from neurosafe.embodied.checkpoint import build_motor_controller, save_context_memory
 from neurosafe.embodied.controller import rate_code_probabilities
 from neurosafe.embodied.eeg_closed_loop import RecordedIntent
-from neurosafe.embodied.world import RADIUS, Observation, Pose
+from neurosafe.embodied.world import RADIUS, Observation, Pose, Twist
+from neurosafe.guard import GuardedGate
 from neurosafe.models import Command, Prediction, RobotContext
 from neurosafe.ros_adapter import (
     LidarFrame,
@@ -27,7 +28,8 @@ from neurosafe.ros_adapter import (
     pose_from_quaternion,
     project_lidar_obstacles,
 )
-from neurosafe.safety_gate import SafetyGate, SafetyGateConfig
+from neurosafe.safety_gate import SafetyGateConfig
+from neurosafe.wheelchair import get_profile
 
 
 class NeuromorphicMotorNode(Node):
@@ -53,6 +55,16 @@ class NeuromorphicMotorNode(Node):
         self.declare_parameter("context_checkpoint_path", "")
         self.declare_parameter("checkpoint_save_period_seconds", 30.0)
         self.declare_parameter("enable_recovery", False)
+        # "" keeps the unchanged robot; "wheelchair" adds the assistive-wheelchair platform
+        # profile (slower, gentle acceleration and braking, longer stopping distance).
+        self.declare_parameter("profile", "")
+        # Opt-in gate guards (defaults add nothing): a temperature fitted on held-out people,
+        # k-of-n confirmation of a motion command, and a stream health monitor.
+        self.declare_parameter("gate_temperature", 1.0)
+        self.declare_parameter("gate_confirm_required", 1)
+        self.declare_parameter("gate_confirm_window", 1)
+        self.declare_parameter("gate_health_monitor", False)
+        self.declare_parameter("gate_health_flip_limit", 4)
 
         config_path = Path(str(self.get_parameter("config_path").value))
         try:
@@ -61,12 +73,23 @@ class NeuromorphicMotorNode(Node):
             self.get_logger().warning("Config not found; using built-in safe defaults")
             config = SafetyGateConfig()
 
-        self.input_gate = SafetyGate(config)
+        self.profile = get_profile(str(self.get_parameter("profile").value))
+        self.body_velocity = Twist()
+        # The profile can only make the EEG-input gate stricter; its thresholds stay as given.
+        self.input_gate = GuardedGate.from_options(
+            config if self.profile is None else self.profile.apply_to(config),
+            temperature=float(self.get_parameter("gate_temperature").value),
+            confirm_required=int(self.get_parameter("gate_confirm_required").value),
+            confirm_window=int(self.get_parameter("gate_confirm_window").value),
+            health=bool(self.get_parameter("gate_health_monitor").value),
+            health_flip_limit=int(self.get_parameter("gate_health_flip_limit").value),
+        )
         self.motor, memory_status = build_motor_controller(
             str(self.get_parameter("controller_kind").value),
             config,
             checkpoint=str(self.get_parameter("context_checkpoint_path").value) or None,
             recovery=bool(self.get_parameter("enable_recovery").value),
+            profile=self.profile,
         )
         self.checkpoint_path = str(self.get_parameter("context_checkpoint_path").value)
         self.get_logger().info(f"Motor controller: {memory_status}")
@@ -404,9 +427,15 @@ class NeuromorphicMotorNode(Node):
         plant_forward_scale: float = 1.0,
         plant_turn_scale: float = 1.0,
     ) -> None:
+        motion = action.motion
+        if self.profile is not None:
+            # Enforce the same acceleration and braking limits the controller plans with, so
+            # the chair never starts or stops harder than the occupant is meant to feel.
+            self.body_velocity = self.profile.dynamics.slew(self.body_velocity, motion)
+            motion = self.body_velocity
         velocity = RosTwist()
-        velocity.linear.x = float(action.motion.forward * plant_forward_scale)
-        velocity.angular.z = float(action.motion.turn * plant_turn_scale)
+        velocity.linear.x = float(motion.forward * plant_forward_scale)
+        velocity.angular.z = float(motion.turn * plant_turn_scale)
         self.velocity_publisher.publish(velocity)
 
         gate = self.latest_gate_result
@@ -436,6 +465,7 @@ class NeuromorphicMotorNode(Node):
                 "motion_gate_reason": action.reason,
                 "swept_clearance_m": action.clearance_m,
                 "neural_activity": self.neural_activity_payload(action),
+                "platform_profile": self.profile.name if self.profile is not None else "none",
                 "linear_x_mps": velocity.linear.x,
                 "angular_z_radps": velocity.angular.z,
                 "input_speed_scale": self.intent_speed_scale,
@@ -493,6 +523,7 @@ class NeuromorphicMotorNode(Node):
 
     def publish_stop(self, reason: str) -> None:
         self.intent_rate_code = 0.0
+        self.body_velocity = Twist()
         self.velocity_publisher.publish(RosTwist())
         status = String()
         status.data = json.dumps(

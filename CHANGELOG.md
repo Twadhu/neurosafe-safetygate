@@ -86,6 +86,21 @@
 - Updated the project overview and architecture to distinguish the primary event-driven embodied
   motor controller from the supplementary EEG replay and upper-limb research paths.
 
+- Add an assistive-wheelchair platform profile (`neurosafe.wheelchair`, `config/wheelchair.json`,
+  launch argument `profile:=wheelchair`): slower planner limits, enforced acceleration and braking
+  limits, a stopping margin and a longer EEG-input gate distance. It never changes the decoder or
+  the confidence thresholds, and a profile can only make a gate configuration stricter. Without a
+  profile every earlier result is unchanged. NeuroRobotics stays the project name; the chair is a
+  secondary application. See `docs/ros2_gazebo.md` section 6b.
+
+- Harden the SafetyGate (`docs/safety_gate_hardening.md`): a NaN or far-future timestamp is now a
+  hard stop and non-finite config values are rejected (a seeded fuzz test found the gate treated
+  them as fresh and safe). Add opt-in `GuardedGate` with temperature calibration, k-of-n
+  confirmation and a latching stream health monitor, a randomised property test suite and fault
+  injection tests. The guards can only add stops; defaults add nothing. Launch arguments
+  `gate_temperature`, `gate_confirm_required`, `gate_confirm_window`, `gate_health_monitor`,
+  `gate_health_flip_limit`.
+
 ## 1.0.0
 
 - Added nested participant isolation for confidence-threshold selection.

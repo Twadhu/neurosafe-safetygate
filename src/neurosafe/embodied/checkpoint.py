@@ -17,6 +17,7 @@ from math import isfinite
 from pathlib import Path
 
 from ..safety_gate import SafetyGateConfig
+from ..wheelchair import WheelchairProfile
 from .context import GAIN_MAX, GAIN_MIN, ContextLibrary, PredictiveMotorController
 from .controller import MotorController
 
@@ -127,14 +128,23 @@ def build_motor_controller(
     *,
     checkpoint: str | Path | None = None,
     recovery: bool = False,
+    profile: WheelchairProfile | None = None,
 ) -> tuple[MotorController, str]:
     """Create the controller the ROS node runs; the second item says how memory started."""
 
     if kind not in CONTROLLER_KINDS:
         raise ValueError(f"controller kind must be one of {CONTROLLER_KINDS}")
+    # A platform profile adds inertia, a stopping margin and slower planner limits. Without one
+    # nothing changes, so every earlier result stays reproducible. The controller's own gate
+    # keeps its configured distance: with inertia it already sweeps the braking path, and a
+    # larger value there would stop the planner inside the buffer it routes through. The
+    # profile's stricter distance applies to the EEG-input gate (see the ROS node).
+    options = {} if profile is None else profile.controller_options()
     if kind == "adaptive":
-        return MotorController("adaptive-spiking", gate_config, recovery=recovery), \
+        return MotorController("adaptive-spiking", gate_config, recovery=recovery, **options), \
             "adaptive: no context memory"
     library, status = load_or_new(checkpoint)
-    controller = PredictiveMotorController(library, gate_config=gate_config, recovery=recovery)
+    controller = PredictiveMotorController(
+        library, gate_config=gate_config, recovery=recovery, **options
+    )
     return controller, status
