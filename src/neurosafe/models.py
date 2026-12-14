@@ -10,6 +10,7 @@ class Command(str, Enum):
     LEFT = "LEFT"
     RIGHT = "RIGHT"
     FORWARD = "FORWARD"
+    BACK = "BACK"
     STOP = "STOP"
 
 
@@ -62,6 +63,8 @@ class RobotContext:
     communication_ok: bool = True
     now: float = field(default_factory=time)
     blocked_commands: tuple[Command, ...] = ()
+    # Clearance behind the robot. ``None`` means no rear sensor: reversing is then never allowed.
+    rear_obstacle_distance_m: float | None = None
     recovery: Recovery | None = None
 
 

@@ -19,6 +19,9 @@ class SafetyGateConfig:
     minimum_obstacle_distance_m: float = 0.35
     restricted_speed_scale: float = 0.35
     normal_speed_mps: float = 0.50
+    # Reversing: needs a rear clearance reading, keeps a larger margin and moves slower.
+    minimum_rear_distance_m: float = 0.50
+    reverse_speed_scale: float = 0.40
     # Recovery manoeuvre (off by default, so the hard stop below is unchanged unless enabled).
     # Inside the margin a robot can otherwise never move again. When enabled, the gate accepts one
     # narrow exception: a slow motion that never gets closer to the obstacle and ends farther.
@@ -47,6 +50,10 @@ class SafetyGateConfig:
             raise ValueError("minimum_obstacle_distance_m must be finite and non-negative")
         if not isfinite(self.normal_speed_mps) or self.normal_speed_mps <= 0:
             raise ValueError("normal_speed_mps must be finite and positive")
+        if not isfinite(self.minimum_rear_distance_m) or self.minimum_rear_distance_m < 0:
+            raise ValueError("minimum_rear_distance_m must be finite and non-negative")
+        if not isfinite(self.reverse_speed_scale) or not 0 < self.reverse_speed_scale <= 1:
+            raise ValueError("reverse_speed_scale must be in (0, 1]")
         for name in ("recovery_floor_m", "recovery_max_speed_mps", "recovery_max_turn_rps",
                      "recovery_min_gain_m"):
             value = getattr(self, name)
@@ -99,15 +106,16 @@ class SafetyGate:
                 hard_stop_reasons.append("timestamp_in_future")
         if not prediction.valid:
             hard_stop_reasons.append("invalid_probabilities")
+        moving_forward = prediction.command not in (Command.STOP, Command.BACK)
         if (
-            prediction.command != Command.STOP
+            moving_forward
             and context.obstacle_distance_m is not None
             and isnan(context.obstacle_distance_m)
         ):
             # NaN compares false with every threshold, so it used to read as "no obstacle".
             hard_stop_reasons.append("invalid_obstacle_distance")
         elif (
-            prediction.command != Command.STOP
+            moving_forward
             and context.obstacle_distance_m is not None
             and context.obstacle_distance_m < self.config.minimum_obstacle_distance_m
         ):
@@ -115,6 +123,14 @@ class SafetyGate:
                 recovery_granted = True
             else:
                 hard_stop_reasons.append("obstacle_too_close")
+        if prediction.command == Command.BACK:
+            rear = context.rear_obstacle_distance_m
+            if rear is None:
+                hard_stop_reasons.append("rear_clearance_unknown")
+            elif isnan(rear):
+                hard_stop_reasons.append("invalid_rear_distance")
+            elif rear < self.config.minimum_rear_distance_m:
+                hard_stop_reasons.append("rear_obstacle_too_close")
         if (
             prediction.command != Command.STOP
             and prediction.command in context.blocked_commands
@@ -202,8 +218,8 @@ class SafetyGate:
             and abs(recovery.turn_rate_rps) <= config.recovery_max_turn_rps
         )
 
-    @staticmethod
     def _result(
+        self,
         prediction: Prediction,
         decision: Decision,
         output: Command,
@@ -211,6 +227,9 @@ class SafetyGate:
         entropy: float,
         reasons: list[str],
     ) -> SafetyResult:
+        reverse_scale = self.config.reverse_speed_scale
+        if output == Command.BACK:
+            speed_scale = min(speed_scale, reverse_scale)
         return SafetyResult(
             requested_command=prediction.command,
             output_command=output,

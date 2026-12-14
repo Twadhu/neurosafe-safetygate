@@ -244,6 +244,8 @@ def command_to_velocity(
         return VelocityCommand(0.0, 0.0)
     if command == Command.FORWARD:
         return VelocityCommand(normal_speed_mps * bounded_scale, 0.0)
+    if command == Command.BACK:
+        return VelocityCommand(-normal_speed_mps * bounded_scale, 0.0)
     if command == Command.LEFT:
         return VelocityCommand(0.0, turning_speed_radps * bounded_scale)
     if command == Command.RIGHT:
@@ -264,11 +266,13 @@ def shared_control_velocity(
     LEFT and RIGHT express steering intent. Forward motion is supplied by the
     shared controller only while lidar reports sufficient clearance.
     """
+    bounded_scale = min(1.0, max(0.0, float(speed_scale)))
+    if command == Command.BACK:  # the gate already checked the rear; slow and straight
+        return VelocityCommand(-normal_speed_mps * 0.3 * bounded_scale, 0.0)
     if obstacle_distance_m is None or obstacle_distance_m < minimum_obstacle_distance_m:
         return VelocityCommand(0.0, 0.0)
     if command == Command.STOP:
         return VelocityCommand(0.0, 0.0)
-    bounded_scale = min(1.0, max(0.0, float(speed_scale)))
     forward = normal_speed_mps * 0.45 * bounded_scale
     if command == Command.LEFT:
         return VelocityCommand(forward, turning_speed_radps * bounded_scale)

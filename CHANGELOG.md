@@ -101,6 +101,13 @@
   `gate_temperature`, `gate_confirm_required`, `gate_confirm_window`, `gate_health_monitor`,
   `gate_health_flip_limit`.
 
+- Multi-channel spiking brain (`docs/multichannel_brain.md`): a leaky integrate-and-fire circuit with
+  winner-take-all competition fuses EEG, voice and silent-speech channels, each usable alone.
+  New `Command.BACK` (gate needs a rear distance, 0.50 m margin, slower), per-source gate policy
+  (`PolicyGate`), simulated voice / silent-speech channels, a longitudinal EEG mode
+  (forward / back from imagery), a fusion study with matched-false-motion curves, and a
+  negative result for learned channel trust. Not yet wired into ROS / Gazebo.
+
 ## 1.0.0
 
 - Added nested participant isolation for confidence-threshold selection.
