@@ -1338,8 +1338,10 @@ def live_dashboard() -> None:
         _metrics(
             (
                 "Valid LiDAR beams",
-                f"{int(_number(status.get('lidar_valid_beams')))}/"
-                f"{int(_number(status.get('lidar_total_beams')))}",
+                (
+                    f"{int(_number(status.get('lidar_valid_beams')))}/"
+                    f"{int(_number(status.get('lidar_total_beams')))}"
+                ),
             ),
             (
                 "Nearest return",
