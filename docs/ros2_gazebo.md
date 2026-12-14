@@ -91,6 +91,20 @@ rate or the participant's real-time response latency.
 - At the end of the CSV, the replay node publishes an explicit STOP and ends by default.
   Set `loop_replay:=true` only when a repeating demonstration is wanted.
 
+## World geometry notes
+
+The world was checked in headless Gazebo Harmonic against the odometry and the planner:
+
+- Both wheel joints use `expressed_in="__model__"` for their axis. Without it the axis is read in the
+  wheel's own rotated frame, the wheels spin about the vertical and the robot barely moves
+  while `/odom` keeps counting.
+- The caster center is at `z = -0.075 m`. Its bottom is level with both wheel bottoms at
+  `z = -0.12 m`, keeping the lidar level so it does not see the floor as a wall. The caster has zero friction.
+- The front obstacle is a thin pole at the same place as the 2D barrier (`x = 2.65 m`). The Gazebo
+  footprint is conservatively 0.55 m, so lidar points are inflated by 0.23 m; a wide obstacle
+  leaves no corridor at the fixed route markers (`y = +/-0.9 m`) and the planner reports
+  "no clear route". Keep any obstacle half-width under about 0.10 m, or change the markers.
+
 ## Adaptive body-model disturbance zone
 
 The Gazebo world shows an amber floor patch between x = 1.2 m and x = 3.55 m. While the
