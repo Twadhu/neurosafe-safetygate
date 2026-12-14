@@ -267,6 +267,77 @@ ros2 topic pub --once /neurosafe/emergency_stop std_msgs/msg/Bool "{data: true}"
 ros2 topic pub --once /neurosafe/emergency_stop std_msgs/msg/Bool "{data: false}"
 ```
 
+## 6b. Assistive wheelchair profile (a secondary application)
+
+NeuroRobotics is the research project. An assistive wheelchair for people who cannot use a hand
+or joystick (for example after a severe spinal injury) and steer by motor imagery is one
+application of it, so the chair is a *platform profile*, not a new project. The same decoder, the
+same SafetyGate confidence thresholds and the same spiking motor controller run on both.
+
+Start it with one launch argument:
+
+```bash
+ros2 launch neurosafe_ros neurosafe_gazebo.launch.py \
+  predictions_csv:=/path/replay.csv held_out_subject:=2 \
+  guided_replay:=true replay_seed:=2 profile:=wheelchair
+```
+
+`config/wheelchair.json` is the same profile as a plain SafetyGate config (for the command-line
+tools). The profile lives in `src/neurosafe/wheelchair.py`.
+
+| Setting | Unchanged robot | Wheelchair profile |
+| --- | --- | --- |
+| Planner cruise speed | 0.44 m/s | 0.35 m/s (command cap 0.385 m/s) |
+| Planner turn rate | 1.25 rad/s | 0.50 rad/s |
+| Acceleration / braking | none (instant) | 0.30 / 0.50 m/s^2, also enforced on `/cmd_vel` |
+| Braking distance at cruise | 0 | 0.12 m, planned for, plus 0.10 m kept free after stopping |
+| EEG-input gate, hard stop distance | 0.35 m | 0.45 m (lidar range) |
+| EEG confidence thresholds | as configured | **unchanged** (a profile can only make the gate stricter) |
+
+Not changed: the decoder, the confidence thresholds, the watchdogs, and the emergency stop, which
+still cuts velocity at once. The numbers are conservative design inputs for the simulation, not
+datasheet values: replace them with the figures of the real chair before any claim about it.
+
+The controller is told about the chair's inertia. Without that, a controller that assumes an
+instant body sees the slow chair "not achieving its command" and latches a safe stop (0 of 48
+simulated missions finished in the 2D check below), so the profile is needed, not decorative.
+
+Checked in the 2D closed loop (48 missions: 6 scenario families x 8 fresh seeds, contextual
+controller, no EEG): unchanged robot 48/48 reached the goal in 12.8 s on average; the chair
+without the profile 0/48; the chair with the profile 48/48 in 19.1 s with 0 collisions and 0
+margin violations. The peak body speed was 0.52 m/s in the worst mission, at an ice-patch
+transition (the floor gain there is about 1.3 times the model's belief); the nominal cruise is
+0.35 m/s.
+
+Checked in Gazebo (headless, guided replay, `profile:=wheelchair`, default gate config): with
+perfect recorded decisions the chair reached the goal (4.8, 0) in 3 of 3 runs (seeds 1-3, about
+34-35 s of simulated time); the unchanged robot reached it in 1 of 3 and stopped near x = 1.8 m
+in the other two (cause not investigated). Commanded speed stayed at or below 0.23 m/s, the turn
+command at or below 0.51 rad/s, and the commanded acceleration at 0.30 m/s^2 (the floor
+disturbance is applied after the limiter, so it can add a short step). The closest approach to
+the pole was 0.71-0.78 m between centres. With the new decoder (participant 2) and the relaxed
+gate (execute 0.60, restrict 0.45, entropy 1.0) one run reached the goal after about 119 s of
+simulated time. These are small samples of a replay of recorded decisions, not a person
+driving, and not a test on patients. The wheelchair look in the Gazebo model (seat, backrest,
+armrests) is visual only: it has no collision and sits above the lidar plane, so `/scan` is
+unchanged.
+
+
+## 6c. Optional gate guards
+
+The EEG-input gate can add calibration, k-of-n confirmation and a stream health monitor. All are
+off by default, and a guard can only turn a motion into a stop. Details, measurements and the
+holes found by randomised tests are in `docs/safety_gate_hardening.md`.
+
+```bash
+ros2 launch neurosafe_ros neurosafe_gazebo.launch.py profile:=wheelchair \
+  gate_temperature:=1.23 gate_health_monitor:=true gate_health_flip_limit:=99
+```
+
+Use `gate_confirm_required` / `gate_confirm_window` only on a live stream of overlapping windows.
+For the guided replay (independent recorded rows) raise `gate_health_flip_limit`, or the flapping
+check keeps the chair stopped.
+
 ## 7. Scientific and safety boundary
 
 - PhysioNet cue labels are annotations from a visually cued motor-imagery task. They are not

@@ -13,6 +13,12 @@ def generate_launch_description():
     predictions_csv = LaunchConfiguration("predictions_csv")
     held_out_subject = LaunchConfiguration("held_out_subject")
     config_path = LaunchConfiguration("config_path")
+    profile = LaunchConfiguration("profile")
+    gate_temperature = LaunchConfiguration("gate_temperature")
+    gate_confirm_required = LaunchConfiguration("gate_confirm_required")
+    gate_confirm_window = LaunchConfiguration("gate_confirm_window")
+    gate_health_monitor = LaunchConfiguration("gate_health_monitor")
+    gate_health_flip_limit = LaunchConfiguration("gate_health_flip_limit")
     loop_replay = LaunchConfiguration("loop_replay")
     guided_replay = LaunchConfiguration("guided_replay")
     replay_seed = LaunchConfiguration("replay_seed")
@@ -46,6 +52,12 @@ def generate_launch_description():
         parameters=[
             {
                 "config_path": config_path,
+                "profile": profile,
+                "gate_temperature": ParameterValue(gate_temperature, value_type=float),
+                "gate_confirm_required": ParameterValue(gate_confirm_required, value_type=int),
+                "gate_confirm_window": ParameterValue(gate_confirm_window, value_type=int),
+                "gate_health_monitor": ParameterValue(gate_health_monitor, value_type=bool),
+                "gate_health_flip_limit": ParameterValue(gate_health_flip_limit, value_type=int),
                 "low_gain_start_x": ParameterValue(low_gain_start_x, value_type=float),
                 "low_gain_end_x": ParameterValue(low_gain_end_x, value_type=float),
                 "low_gain_forward_scale": ParameterValue(
@@ -89,6 +101,12 @@ def generate_launch_description():
             DeclareLaunchArgument("predictions_csv"),
             DeclareLaunchArgument("held_out_subject", default_value="1"),
             DeclareLaunchArgument("config_path", default_value="config/default.json"),
+            DeclareLaunchArgument("profile", default_value=""),
+            DeclareLaunchArgument("gate_temperature", default_value="1.0"),
+            DeclareLaunchArgument("gate_confirm_required", default_value="1"),
+            DeclareLaunchArgument("gate_confirm_window", default_value="1"),
+            DeclareLaunchArgument("gate_health_monitor", default_value="false"),
+            DeclareLaunchArgument("gate_health_flip_limit", default_value="4"),
             DeclareLaunchArgument("loop_replay", default_value="false"),
             DeclareLaunchArgument("guided_replay", default_value="false"),
             DeclareLaunchArgument("replay_seed", default_value="0"),

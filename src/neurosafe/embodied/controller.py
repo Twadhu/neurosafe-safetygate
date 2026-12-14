@@ -29,6 +29,8 @@ BRAKE_MIN_SPEED_MPS = 0.12  # slower than this the pose noise swamps the speed s
 BRAKE_DOUBT = 0.80  # only act if the measured limit is below this fraction of the belief
 BRAKE_SAFETY = 0.90  # adopt slightly less braking than measured
 MIN_STOP_TRAVEL_M = 0.02
+CRUISE_MPS = 0.44  # fastest forward command the planner asks for
+MAX_TURN_RPS = 1.25  # fastest turn command the planner asks for
 GOVERNOR_SCALES = (0.7, 0.45, 0.25)  # speed fractions tried when braking distance is too long
 STOP_TICKS_MAX = 30  # longest braking sweep checked when actuator dynamics are known
 SAFE_MARGIN = 0.27
@@ -362,9 +364,25 @@ class MotorController:
         stop_margin_m: float = 0.0,
         learn_braking: bool = False,
         recovery: bool = False,
+        cruise_mps: float = CRUISE_MPS,
+        max_turn_rps: float = MAX_TURN_RPS,
+        command_cap_mps: float | None = None,
     ) -> None:
         if mode not in MODES:
             raise ValueError(f"Unknown mode: {mode}")
+        # Planner speed limits. The defaults keep every earlier result unchanged; a slower
+        # platform (an assistive wheelchair) lowers them so the planner never asks for more.
+        for name, value, ceiling in (("cruise_mps", cruise_mps, CRUISE_MPS),
+                                     ("max_turn_rps", max_turn_rps, MAX_TURN_RPS)):
+            if not (isfinite(value) and 0 < value <= ceiling):
+                raise ValueError(f"{name} must be in (0, {ceiling}]")
+        self.cruise_mps = float(cruise_mps)
+        self.max_turn_rps = float(max_turn_rps)
+        # Largest forward command, even when a stale body model over-compensates for a slow
+        # floor. None keeps the earlier behaviour.
+        if command_cap_mps is not None and not (isfinite(command_cap_mps) and command_cap_mps > 0):
+            raise ValueError("command_cap_mps must be positive and finite or None")
+        self.command_cap_mps = command_cap_mps
         if not isinstance(predictive_clearance, bool):
             raise TypeError("predictive_clearance must be a boolean")
         if dynamics is not None and not isinstance(dynamics, Dynamics):
@@ -633,6 +651,8 @@ class MotorController:
 
     def _limit_command(self, action: Action) -> Action:
         cap = self.speed_cap()
+        if self.command_cap_mps is not None:
+            cap = self.command_cap_mps if cap is None else min(cap, self.command_cap_mps)
         if cap is not None and action.motion.forward > cap:
             return replace(action, motion=action.motion.scaled(cap / action.motion.forward))
         return action
@@ -765,10 +785,11 @@ class MotorController:
         pose = observation.pose
         distance = hypot(target[0] - pose.x, target[1] - pose.y)
         angle = wrap(atan2(target[1] - pose.y, target[0] - pose.x) - pose.heading)
-        velocity = min(0.44, 1.25 * distance)
-        shaped_turn = min(1.25, 2.8 * abs(angle))
+        velocity = min(self.cruise_mps, 1.25 * distance)
+        shaped_turn = min(self.max_turn_rps, 2.8 * abs(angle))
+        steer = min(0.58, self.max_turn_rps)
         options = (
-            ("advance", Twist(velocity, limit(2.2 * angle, -0.58, 0.58)), 0.91 - abs(angle)),
+            ("advance", Twist(velocity, limit(2.2 * angle, -steer, steer)), 0.91 - abs(angle)),
             ("arc_left", Twist(velocity * 0.60, shaped_turn), 0.79 - abs(angle - 0.64)),
             ("arc_right", Twist(velocity * 0.60, -shaped_turn), 0.79 - abs(angle + 0.64)),
             ("pivot_left", Twist(0.0, shaped_turn), 0.91 * limit(angle, 0.0, pi) / 1.3),
