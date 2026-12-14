@@ -15,6 +15,7 @@ from std_msgs.msg import Bool, String
 
 from neurosafe.embodied.checkpoint import build_motor_controller, save_context_memory
 from neurosafe.embodied.controller import rate_code_probabilities
+from neurosafe.embodied.eeg_closed_loop import RecordedIntent
 from neurosafe.embodied.world import RADIUS, Observation, Pose
 from neurosafe.models import Command, Prediction, RobotContext
 from neurosafe.ros_adapter import (
@@ -387,6 +388,14 @@ class NeuromorphicMotorNode(Node):
             },
         }
 
+    def operator_need(self) -> str:
+        """Which way the planned route needs the operator to steer (for guided EEG replay)."""
+
+        if self.pose is None:
+            return "UNKNOWN"
+        route = getattr(self.motor, "route", ())
+        return RecordedIntent.need(self.pose, route, self.goal).value
+
     def publish_action(
         self,
         action,
@@ -405,6 +414,7 @@ class NeuromorphicMotorNode(Node):
         status = String()
         status.data = json.dumps(
             {
+                "operator_need": self.operator_need(),
                 "requested_command": (
                     self.latest_prediction.command.value
                     if self.latest_prediction is not None

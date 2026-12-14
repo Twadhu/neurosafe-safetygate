@@ -6,6 +6,7 @@ import pytest
 from neurosafe.embodied.world import Pose
 from neurosafe.models import Command
 from neurosafe.ros_adapter import (
+    GuidedReplay,
     actuation_gain_region,
     build_eeg_prediction_payload,
     command_to_velocity,
@@ -373,3 +374,33 @@ def test_actuation_gain_region_selects_and_restores_the_adaptive_body_context():
 def test_actuation_gain_region_rejects_invalid_settings(values, message):
     with pytest.raises(ValueError, match=message):
         actuation_gain_region(*values)
+
+
+def _guided_rows():
+    return [
+        {"true_cue": cue, "trial": str(i)}
+        for cue in ("REST", "LEFT_FIST", "RIGHT_FIST")
+        for i in range(5)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("need", "cue"),
+    [("LEFT", "LEFT_FIST"), ("RIGHT", "RIGHT_FIST"), ("UNKNOWN", "REST"), ("", "REST")],
+)
+def test_guided_replay_returns_the_cue_the_route_needs(need, cue):
+    guide = GuidedReplay(_guided_rows(), seed=3)
+    assert all(guide.next_row(need)["true_cue"] == cue for _ in range(20))
+
+
+def test_guided_replay_is_repeatable_for_a_seed():
+    one, two = GuidedReplay(_guided_rows(), seed=7), GuidedReplay(_guided_rows(), seed=7)
+    assert [one.next_row("LEFT")["trial"] for _ in range(10)] == [
+        two.next_row("LEFT")["trial"] for _ in range(10)
+    ]
+
+
+def test_guided_replay_needs_all_three_cues():
+    rows = [row for row in _guided_rows() if row["true_cue"] != "RIGHT_FIST"]
+    with pytest.raises(ValueError, match="REST, LEFT_FIST and RIGHT_FIST"):
+        GuidedReplay(rows)

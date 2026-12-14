@@ -91,6 +91,42 @@ rate or the participant's real-time response latency.
 - At the end of the CSV, the replay node publishes an explicit STOP and ends by default.
   Set `loop_replay:=true` only when a repeating demonstration is wanted.
 
+## Guided replay (route-aware operator)
+
+By default the replay plays the CSV in file order, so the LEFT / RIGHT cues have nothing to do with
+where the planned route needs the robot to go. With `guided_replay:=true` the motor node
+publishes `operator_need` (LEFT or RIGHT, toward the next waypoint) in `/neurosafe/status`, and
+the replay node draws one recorded trial of that cue every period (REST until the route is known),
+the same operator model as the 2D closed-loop study. Use `replay_seed:=N` to repeat a run.
+It is still a replay of recorded decisions, not a person driving the robot.
+
+The SafetyGate thresholds decide how much of a three-class decoder reaches the robot. With the
+lab defaults (execute 0.80, restrict 0.60) only about 3-9% of the recorded windows reach EXECUTE,
+so the robot barely moves; a policy such as execute 0.60, restrict 0.45, maximum entropy 1.0 lets
+the replay drive the robot. Lowering the thresholds weakens the gate, so choose and freeze them
+before reporting a result.
+
+```bash
+ros2 launch neurosafe_ros neurosafe_gazebo.launch.py \
+  predictions_csv:=/absolute/path/neurosafe_recorded_eeg_replay.csv \
+  held_out_subject:=1 guided_replay:=true replay_seed:=1 \
+  config_path:=/absolute/path/neurosafe_recorded_eeg_safety_config.json
+```
+
+## World geometry notes
+
+The world was checked in headless Gazebo Harmonic against the odometry and the planner:
+
+- Both wheel joints use `expressed_in="__model__"` for their axis. Without it the axis is read in the
+  wheel's own rotated frame, the wheels spin about the vertical and the robot barely moves
+  while `/odom` keeps counting.
+- The caster center is at `z = -0.075 m`. Its bottom is level with both wheel bottoms at
+  `z = -0.12 m`, keeping the lidar level so it does not see the floor as a wall. The caster has zero friction.
+- The front obstacle is a thin pole at the same place as the 2D barrier (`x = 2.65 m`). The Gazebo
+  footprint is conservatively 0.55 m, so lidar points are inflated by 0.23 m; a wide obstacle
+  leaves no corridor at the fixed route markers (`y = +/-0.9 m`) and the planner reports
+  "no clear route". Keep any obstacle half-width under about 0.10 m, or change the markers.
+
 ## Adaptive body-model disturbance zone
 
 The Gazebo world shows an amber floor patch between x = 1.2 m and x = 3.55 m. While the

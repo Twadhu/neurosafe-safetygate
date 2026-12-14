@@ -1,7 +1,7 @@
 """Responsive, escaped HTML for live dashboard metrics."""
 
+from collections.abc import Iterable
 from html import escape
-from typing import Iterable
 
 METRIC_CSS = """
 <style>
