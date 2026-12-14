@@ -91,6 +91,28 @@ rate or the participant's real-time response latency.
 - At the end of the CSV, the replay node publishes an explicit STOP and ends by default.
   Set `loop_replay:=true` only when a repeating demonstration is wanted.
 
+## Guided replay (route-aware operator)
+
+By default the replay plays the CSV in file order, so the LEFT / RIGHT cues have nothing to do with
+where the planned route needs the robot to go. With `guided_replay:=true` the motor node
+publishes `operator_need` (LEFT or RIGHT, toward the next waypoint) in `/neurosafe/status`, and
+the replay node draws one recorded trial of that cue every period (REST until the route is known),
+the same operator model as the 2D closed-loop study. Use `replay_seed:=N` to repeat a run.
+It is still a replay of recorded decisions, not a person driving the robot.
+
+The SafetyGate thresholds decide how much of a three-class decoder reaches the robot. With the
+lab defaults (execute 0.80, restrict 0.60) only about 3-9% of the recorded windows reach EXECUTE,
+so the robot barely moves; a policy such as execute 0.60, restrict 0.45, maximum entropy 1.0 lets
+the replay drive the robot. Lowering the thresholds weakens the gate, so choose and freeze them
+before reporting a result.
+
+```bash
+ros2 launch neurosafe_ros neurosafe_gazebo.launch.py \
+  predictions_csv:=/absolute/path/neurosafe_recorded_eeg_replay.csv \
+  held_out_subject:=1 guided_replay:=true replay_seed:=1 \
+  config_path:=/absolute/path/neurosafe_recorded_eeg_safety_config.json
+```
+
 ## World geometry notes
 
 The world was checked in headless Gazebo Harmonic against the odometry and the planner:

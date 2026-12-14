@@ -4,6 +4,8 @@ import csv
 from dataclasses import dataclass
 from math import atan2, ceil, cos, hypot, isfinite, sin, sqrt
 from pathlib import Path
+from random import Random
+from typing import ClassVar
 
 from .embodied.world import Pose
 from .models import Command, Prediction
@@ -387,3 +389,28 @@ def build_eeg_prediction_payload(
         payload["truth"] = str(truth)
 
     return payload
+
+
+class GuidedReplay:
+    """Pick recorded trials of the cue the planned route needs, like the 2D closed-loop study.
+
+    The simulated operator imagines the movement the route needs (LEFT_FIST for a waypoint on
+    the left, RIGHT_FIST on the right). Until the route is known it replays REST trials, which the
+    SafetyGate maps to STOP. Rows are drawn at random from the matching cue with a fixed seed.
+    """
+
+    CUE_POOLS: ClassVar[dict[str, str]] = {"REST": "REST", "LEFT_FIST": "LEFT", "RIGHT_FIST": "RIGHT"}
+
+    def __init__(self, rows: list[dict[str, str]], seed: int = 0) -> None:
+        self.pools: dict[str, list[dict[str, str]]] = {"REST": [], "LEFT": [], "RIGHT": []}
+        for row in rows:
+            pool = self.CUE_POOLS.get(row.get("true_cue", ""))
+            if pool:
+                self.pools[pool].append(row)
+        if not all(self.pools.values()):
+            raise ValueError("guided replay needs REST, LEFT_FIST and RIGHT_FIST rows")
+        self._random = Random(seed)
+
+    def next_row(self, need: str) -> dict[str, str]:
+        pool = self.pools[need if need in ("LEFT", "RIGHT") else "REST"]
+        return self._random.choice(pool)

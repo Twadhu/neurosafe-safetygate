@@ -14,6 +14,8 @@ def generate_launch_description():
     held_out_subject = LaunchConfiguration("held_out_subject")
     config_path = LaunchConfiguration("config_path")
     loop_replay = LaunchConfiguration("loop_replay")
+    guided_replay = LaunchConfiguration("guided_replay")
+    replay_seed = LaunchConfiguration("replay_seed")
     low_gain_start_x = LaunchConfiguration("low_gain_start_x")
     low_gain_end_x = LaunchConfiguration("low_gain_end_x")
     low_gain_forward_scale = LaunchConfiguration("low_gain_forward_scale")
@@ -73,6 +75,8 @@ def generate_launch_description():
                         "held_out_subject": held_out_subject,
                         "period_seconds": 0.4,
                         "loop_replay": ParameterValue(loop_replay, value_type=bool),
+                        "guided": ParameterValue(guided_replay, value_type=bool),
+                        "seed": ParameterValue(replay_seed, value_type=int),
                     }
                 ],
                 output="screen",
@@ -86,6 +90,8 @@ def generate_launch_description():
             DeclareLaunchArgument("held_out_subject", default_value="1"),
             DeclareLaunchArgument("config_path", default_value="config/default.json"),
             DeclareLaunchArgument("loop_replay", default_value="false"),
+            DeclareLaunchArgument("guided_replay", default_value="false"),
+            DeclareLaunchArgument("replay_seed", default_value="0"),
             DeclareLaunchArgument("low_gain_start_x", default_value="1.2"),
             DeclareLaunchArgument("low_gain_end_x", default_value="3.55"),
             DeclareLaunchArgument("low_gain_forward_scale", default_value="0.63"),
