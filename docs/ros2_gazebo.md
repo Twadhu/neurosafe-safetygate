@@ -338,6 +338,65 @@ Use `gate_confirm_required` / `gate_confirm_window` only on a live stream of ove
 For the guided replay (independent recorded rows) raise `gate_health_flip_limit`, or the flapping
 check keeps the chair stopped.
 
+## 6d. Rear lidar, multichannel brain and terrain world
+
+Patch 2 adds three things to the 3D setup. Everything here is simulation only.
+
+**Rear lidar.** The chair now carries a second lidar behind it (`/scan_rear`, 181 beams over the
+rear half-circle). `BACK` is refused unless a fresh rear scan shows at least
+`minimum_rear_distance_m` of free space. A scan older than 0.5 s counts as no scan. Both
+`neuromorphic_motor` and the standalone `safety_gate` node use it, and both publish
+`rear_clearance_m` in their status JSON.
+
+**Reverse test (rear lidar + `BACK`).**
+
+* Test data: the terrain world (it has a rear post at x = -1.0 m) and the reference EEG windows.
+* Run input: `hub_intent_script:=0-8:FORWARD,8-60:BACK` with `hub_guided:=false`.
+* Expected: the chair drives forward for 8 s, then backs up slowly (about 0.12 m/s, skill
+  `reverse`) and stops before the post, with reason `obstacle_too_close`. It never touches the post.
+* Verify: `ros2 topic echo /neurosafe/status --field rear_clearance_m` falls from about 0.6 m at
+  the start toward the stopping margin, and `/odom` shows x settling near -0.1 m. In the run that
+  was checked, the rear lidar read 0.6155 m at the start (post at 1.0 m, post radius 0.1 m, sensor
+  0.285 m behind the centre) and the chair stopped at x = -0.117 m. A few single wrong brain
+  decisions (about 2% of ticks) did occur; the gate and the rear check still held.
+
+**Multichannel brain.** `channel_hub` replaces `eeg_replay`. It publishes `/neurosafe/channel_readings`
+(JSON with one probability table per channel: `eeg`, `voice`, `throat`). EEG comes from real
+held-out EEG windows; voice and throat are simulated. The motor node feeds them to the spiking
+brain, and the SafetyGate picks its thresholds from which channels were heard. A bad channel
+message is dropped on its own, so each channel still works alone.
+
+```bash
+ros2 launch neurosafe_ros neurosafe_gazebo.launch.py profile:=wheelchair \
+  fusion_enabled:=true fusion_channels:=eeg,voice,throat hub_guided:=true hub_intent_script:=0-200:FORWARD \
+  hub_windows_dir:=/path/to/repo/reports/fusion_study
+```
+
+**Terrain world.** `worlds/neurosafe_terrain_world.sdf` is generated from
+`config/terrain_course.json` by `scripts/make_terrain_world.py` (run it with `--check` to see
+whether the committed world is current). It draws asphalt, mud, slippery and water patches, a
+rounded speed bump, a pothole and a rear post. The surface effects (slower, slower turning,
+longer stopping) are applied by the motor node, not by Gazebo friction, and the pothole has no
+depth. The chair is not told the surface. It estimates it from how it actually moves. See
+`docs/terrain.md`.
+
+```bash
+ros2 launch neurosafe_ros neurosafe_gazebo.launch.py profile:=wheelchair \
+  world_file:=neurosafe_terrain_world.sdf \
+  terrain_course_path:=$(ros2 pkg prefix neurosafe_ros)/share/neurosafe_ros/config/terrain_course.json \
+  fusion_enabled:=true hub_guided:=true hub_intent_script:=0-200:FORWARD terrain_aware:=true \
+  hub_windows_dir:=/path/to/repo/reports/fusion_study
+```
+
+Set `terrain_aware:=false` for the blind comparison: the same course effects apply, but the chair
+does not adapt.
+
+With `hub_guided:=true` the hub follows `operator_intent` from the status (FORWARD when the chair is
+on its planned course, else LEFT or RIGHT), which beats `hub_intent_script`.
+
+New status fields: `operator_intent`, `rear_clearance_m`, `fusion` (decision, sources heard, spikes, decision time)
+and `terrain` (true surface, estimated surface, speed cap, controller zone).
+
 ## 7. Scientific and safety boundary
 
 - PhysioNet cue labels are annotations from a visually cued motor-imagery task. They are not

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add patch 2 (Gazebo / ROS 2 wiring and terrain): a rear lidar (`/scan_rear`) and a bounded reverse
+  manoeuvre for `BACK` (`reverse_mps`; refused without fresh rear clearance, also in the standalone
+  `safety_gate` node); a `channel_hub` node and `/neurosafe/channel_readings` topic that feed the
+  multichannel spiking brain in the 3D scene, with per-source gate thresholds (`GuardedGate(channel_gate=...)`);
+  `neurosafe/terrain.py` (asphalt, mud, slippery, water, bump, pothole), a `TerrainEstimator` that infers the
+  surface from commanded versus measured motion, a one-sided `TerrainPolicy`, a simulated ground sensor,
+  `terrain_study`, a generated terrain world and launch arguments. Simulation only: surface effects are
+  injected by the node, voice and throat are simulated, nothing was tested on a person. See `docs/terrain.md`.
+
 - Fix the ROS 2 Jazzy telemetry bridge exception import, add responsive live cockpit cards and
   full-width 3D scene, distinguish measured velocity from commanded velocity, and update
   dashboard dependencies and Streamlit width APIs.

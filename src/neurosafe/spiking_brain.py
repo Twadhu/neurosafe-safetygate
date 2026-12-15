@@ -293,6 +293,7 @@ class StreamingBrain:
         self._readings: list[np.ndarray] = []
         self._active: list[np.ndarray] = []
         self.last_result: CircuitResult | None = None
+        self.last_sources: frozenset[str] = frozenset()  # channels heard in the last decision
         self._rounds = 0
 
     def reset(self) -> None:
@@ -324,6 +325,9 @@ class StreamingBrain:
         self.last_result = result
         if result.decision[0] < 0:
             return None
+        self.last_sources = frozenset(
+            name for name, heard in zip(self.channels, mask[0], strict=True) if heard
+        )
         self.reset()
         chosen = result.commands[int(result.decision[0])]
         confidence = float(result.confidence[0])

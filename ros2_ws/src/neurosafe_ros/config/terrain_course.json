@@ -1,0 +1,47 @@
+{
+  "name": "mixed_course",
+  "default_surface": "asphalt",
+  "zones": [
+    {
+      "surface": "asphalt",
+      "x0": -1.0,
+      "x1": 1.0
+    },
+    {
+      "surface": "mud",
+      "x0": 1.0,
+      "x1": 1.8
+    },
+    {
+      "surface": "slippery",
+      "x0": 1.8,
+      "x1": 2.4
+    },
+    {
+      "surface": "water",
+      "x0": 2.4,
+      "x1": 3.1
+    },
+    {
+      "surface": "asphalt",
+      "x0": 3.1,
+      "x1": 6.0
+    }
+  ],
+  "bumps": [
+    {
+      "x": 3.45,
+      "width": 0.12,
+      "height": 0.03,
+      "y0": -1.2,
+      "y1": 1.2
+    }
+  ],
+  "potholes": [
+    {
+      "x": 3.0,
+      "y": 0.0,
+      "radius": 0.25
+    }
+  ]
+}

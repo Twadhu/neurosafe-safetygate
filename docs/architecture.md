@@ -73,6 +73,10 @@ actuator-gain reductions. The robot's position selects a dedicated body-model co
 odometry feedback lets the model learn and compensate for the changed actuation. This is a
 controlled software disturbance, not a physical floor-friction model.
 
+Patch 2 adds a rear lidar, a reverse manoeuvre for `BACK`, a multichannel input topic and a terrain
+model with an online surface estimator. All surface effects are injected by the motor node and the
+estimator is one-sided (it can only slow the chair or add margin). See [terrain](terrain.md).
+
 ## 3. Supplementary upper-limb research
 
 The [upper-limb research branch](https://github.com/Twadhu/neurosafe-safetygate/tree/research/upper-limb-interfaces)

@@ -34,6 +34,7 @@ class WheelchairProfile:
     stop_margin_m: float = 0.10  # free distance kept after the chair has stopped
     min_obstacle_distance_m: float = 0.45  # gate hard stop, lidar range from the sensor
     restricted_speed_scale: float = 0.35
+    reverse_mps: float = 0.14  # backing up is slower still: the occupant cannot see behind
 
     def __post_init__(self) -> None:
         for field in ("cruise_mps", "max_turn_rps", "accel_mps2", "brake_mps2",
@@ -41,6 +42,8 @@ class WheelchairProfile:
             value = getattr(self, field)
             if not (isfinite(value) and value > 0):
                 raise ValueError(f"{field} must be positive and finite")
+        if not (isfinite(self.reverse_mps) and 0 < self.reverse_mps <= self.cruise_mps):
+            raise ValueError("reverse_mps must be positive and no faster than cruise_mps")
         if not (isfinite(self.stop_margin_m) and self.stop_margin_m >= 0):
             raise ValueError("stop_margin_m must be non-negative and finite")
         if not (isfinite(self.restricted_speed_scale) and 0 <= self.restricted_speed_scale <= 1):
@@ -87,6 +90,7 @@ class WheelchairProfile:
             "dynamics": self.dynamics,
             "stop_margin_m": self.stop_margin_m,
             "cruise_mps": self.cruise_mps,
+            "reverse_mps": self.reverse_mps,
             "max_turn_rps": self.max_turn_rps,
             "command_cap_mps": self.command_cap_mps,
             "braking_gain_floor": BRAKING_GAIN_FLOOR,
