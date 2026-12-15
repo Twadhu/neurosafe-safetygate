@@ -319,6 +319,21 @@ class NeuromorphicMotorNode(Node):
             self.rear_obstacle, self.rear_received_at, time.monotonic(), self.REAR_STALE_S
         )
 
+    def reject_channel_frame(self, reason: str) -> None:
+        """Fail closed when a channel frame is malformed, stale, replayed or empty."""
+
+        self.latest_gate_error = reason
+        self.get_logger().error(reason)
+        self.intent = Command.STOP
+        self.intent_speed_scale = 0.0
+        self.intent_rate_code = 0.0
+        self.intent_received_at = time.monotonic()
+        self.latest_prediction = None
+        self.latest_gate_result = None
+        self.latest_sources = ()
+        self.latest_heard_sources = ()
+        self.publish_stop(reason)
+
     def on_channel_readings(self, message: String) -> None:
         """Feed one multichannel frame to the spiking brain; a decision goes through the gate."""
 
@@ -328,18 +343,10 @@ class NeuromorphicMotorNode(Node):
             payload = json.loads(message.data)
             readings, rejected, created_at = parse_channel_readings(payload, now=now)
         except (TypeError, ValueError) as exc:
-            self.latest_gate_error = f"malformed_channel_message: {exc}"
-            self.get_logger().error(self.latest_gate_error)
-            self.intent = Command.STOP
-            self.intent_speed_scale = 0.0
-            self.intent_rate_code = 0.0
-            self.intent_received_at = time.monotonic()
-            self.latest_prediction = None
-            self.latest_gate_result = None
-            self.publish_stop(self.latest_gate_error)
+            self.reject_channel_frame(f"malformed_channel_message: {exc}")
             return
         if created_at <= self.last_channel_stamp:
-            self.latest_gate_error = "channel_message_not_newer"
+            self.reject_channel_frame("channel_message_not_newer")
             return
         self.last_channel_stamp = created_at
         self.rejected_channels = rejected
@@ -347,16 +354,10 @@ class NeuromorphicMotorNode(Node):
             name: readings[name] for name in self.fusion_channels if name in readings
         }
         if not usable:
-            # Do not let an empty frame trigger a decision from previously buffered evidence.
-            self.latest_gate_error = "no_valid_channel_readings"
-            self.intent = Command.STOP
-            self.intent_speed_scale = 0.0
-            self.intent_rate_code = 0.0
-            self.intent_received_at = time.monotonic()
-            self.latest_prediction = None
-            self.latest_gate_result = None
-            self.publish_stop(self.latest_gate_error)
+            # An empty frame must not reuse old buffered evidence or leave old motion active.
+            self.reject_channel_frame("no_valid_channel_readings")
             return
+        self.latest_gate_error = ""
         prediction = self.brain.push(usable, now, observed_at=created_at)
         if prediction is None:
             return  # insufficient fresh evidence: the existing command expires via the watchdog

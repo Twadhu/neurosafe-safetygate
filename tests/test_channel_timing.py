@@ -122,7 +122,11 @@ def test_empty_frame_cannot_trigger_a_decision_from_buffered_evidence():
 
 
 def test_brain_rejects_duplicate_and_out_of_order_frames_even_after_buffer_reset():
-    brain = StreamingBrain((EEG,), seed=1)
+    brain = StreamingBrain(
+        (EEG,),
+        config=BrainConfig(decision_rate_hz=50.0, decision_margin_hz=40.0),
+        seed=1,
+    )
     ambiguous = {command: 1.0 / len(COMMANDS) for command in COMMANDS}
     assert brain.push({EEG: ambiguous}, NOW, observed_at=NOW - 0.2) is None
     assert brain.push({EEG: ambiguous}, NOW, observed_at=NOW - 0.2) is None
