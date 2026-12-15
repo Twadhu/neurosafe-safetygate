@@ -341,8 +341,10 @@ class StreamingBrain:
             raise ValueError("now and observed_at must be finite")
         self._evict(now)
         if stamp > now + 0.05 or now - stamp > self.max_evidence_age_s:
+            self.reset()
             return None
         if stamp <= self._last_observed_at:
+            self.reset()
             return None
         commands = self.circuit.commands
         frame = np.zeros((len(self.channels), len(commands)))
@@ -357,6 +359,9 @@ class StreamingBrain:
             frame[index] = values
             present[index] = True
         if not np.any(present):
+            # Consume the newer frame stamp but discard all buffered evidence.
+            self._last_observed_at = stamp
+            self.reset()
             return None  # an empty or wholly invalid frame is never evidence
         self._readings.append(frame)
         self._active.append(present)

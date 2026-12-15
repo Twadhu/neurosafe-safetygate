@@ -117,6 +117,8 @@ class NeuromorphicMotorNode(Node):
             health_flip_limit=int(self.get_parameter("gate_health_flip_limit").value),
             channel_policy=self.fusion,
         )
+        # The live brain may use no evidence older than the gate can execute.
+        self.channel_max_age_s = self.input_gate.config.command_timeout_ms / 1000.0
         self.brain: StreamingBrain | None = None
         self.fusion_channels: tuple[str, ...] = ()
         self.latest_sources: tuple[str, ...] = ()
@@ -139,6 +141,7 @@ class NeuromorphicMotorNode(Node):
                 BrainConfig(decision_rate_hz=float(
                     self.get_parameter("fusion_decision_rate_hz").value)),
                 seed=int(self.get_parameter("fusion_seed").value),
+                max_evidence_age_s=self.channel_max_age_s,
             )
         self.motor, memory_status = build_motor_controller(
             str(self.get_parameter("controller_kind").value),
@@ -341,7 +344,9 @@ class NeuromorphicMotorNode(Node):
         now = time.time()
         try:
             payload = json.loads(message.data)
-            readings, rejected, created_at = parse_channel_readings(payload, now=now)
+            readings, rejected, created_at = parse_channel_readings(
+                payload, now=now, max_age_s=self.channel_max_age_s
+            )
         except (TypeError, ValueError) as exc:
             self.reject_channel_frame(f"malformed_channel_message: {exc}")
             return

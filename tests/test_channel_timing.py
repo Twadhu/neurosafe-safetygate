@@ -58,6 +58,8 @@ def test_fresh_value_expires_and_rejects_future_or_non_finite_sensor_times():
     assert fresh_value(2.0, 100.0, 100.5, 0.5) == 2.0
     assert fresh_value(2.0, 100.0, 100.51, 0.5) is None
     assert fresh_value(2.0, 100.0, 99.0, 0.5) is None
+    assert fresh_value(2.0, 100.0, 100.1, -0.1) is None
+    assert fresh_value(2.0, 100.0, 100.1, float("inf")) is None
     assert fresh_value(None, 100.0, 100.1, 0.5) is None
     assert fresh_value(2.0, None, 100.1, 0.5) is None
     for odd in (float("nan"), float("inf"), float("-inf")):
@@ -117,8 +119,10 @@ def test_empty_frame_cannot_trigger_a_decision_from_buffered_evidence():
     assert brain.push({EEG: ambiguous}, NOW) is None
     assert len(brain._readings) == 1
     assert brain.push({}, NOW + 0.01) is None
-    assert len(brain._readings) == 1
-    assert brain._times == [NOW]
+    assert brain._readings == [] and brain._active == [] and brain._times == []
+    # A valid frame older than the empty frame is also out of order.
+    assert brain.push({EEG: ambiguous}, NOW + 0.02, observed_at=NOW) is None
+    assert brain._readings == []
 
 
 def test_brain_rejects_duplicate_and_out_of_order_frames_even_after_buffer_reset():
@@ -129,12 +133,28 @@ def test_brain_rejects_duplicate_and_out_of_order_frames_even_after_buffer_reset
     )
     ambiguous = {command: 1.0 / len(COMMANDS) for command in COMMANDS}
     assert brain.push({EEG: ambiguous}, NOW, observed_at=NOW - 0.2) is None
-    assert brain.push({EEG: ambiguous}, NOW, observed_at=NOW - 0.2) is None
-    assert brain.push({EEG: ambiguous}, NOW, observed_at=NOW - 0.3) is None
     assert len(brain._readings) == 1
+    assert brain.push({EEG: ambiguous}, NOW, observed_at=NOW - 0.2) is None
+    assert brain._readings == []  # duplicate input flushes accumulated evidence
+    assert brain.push({EEG: ambiguous}, NOW, observed_at=NOW - 0.3) is None
+    assert brain._readings == []
     brain.reset()
     assert brain.push({EEG: ambiguous}, NOW, observed_at=NOW - 0.2) is None
     assert brain._readings == []
+
+
+def test_live_brain_window_matches_the_safety_gate_timeout():
+    timeout_s = SafetyGateConfig().command_timeout_ms / 1000.0
+    brain = StreamingBrain(
+        (EEG,),
+        config=BrainConfig(decision_rate_hz=50.0, decision_margin_hz=40.0),
+        max_evidence_age_s=timeout_s,
+    )
+    ambiguous = {command: 1.0 / len(COMMANDS) for command in COMMANDS}
+    assert brain.push({EEG: ambiguous}, NOW, observed_at=NOW - timeout_s - 0.01) is None
+    assert brain._readings == []
+    assert brain.push({EEG: ambiguous}, NOW, observed_at=NOW - timeout_s + 0.01) is None
+    assert all(NOW - stamp <= timeout_s for stamp in brain._times)
 
 
 def test_brain_expires_old_buffered_frames_and_bounds_memory():

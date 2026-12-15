@@ -364,9 +364,10 @@ rear half-circle). `BACK` is refused unless a fresh rear scan shows at least
 (JSON with one probability table per channel: `eeg`, `voice`, `throat`). EEG comes from real
 held-out EEG windows; voice and throat are simulated. The motor node feeds them to the spiking
 brain, and the SafetyGate picks its thresholds from which channels were heard. A bad channel
-message is dropped on its own, so each channel still works alone. Old evidence is never reused: a message older than 1 s is refused, a duplicate or out-of-order
-message is ignored, and the brain forgets frames older than 1.5 s. A frame with no valid channels
-causes an immediate safe stop.
+message is dropped on its own, so each channel still works alone. Old evidence is never reused:
+the live ROS parser and brain both use the active SafetyGate command timeout (500 ms by default),
+duplicate or out-of-order messages are rejected, and an empty or wholly invalid frame clears the
+brain's buffered evidence and causes an immediate safe stop.
 
 ```bash
 ros2 launch neurosafe_ros neurosafe_gazebo.launch.py profile:=wheelchair \

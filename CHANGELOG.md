@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-- Channel timing: reject multichannel messages older than 1 s, duplicate or out-of-order frames; expire
-  buffered spiking-brain evidence after 1.5 s, bound the evidence buffer, preserve the original evidence
-  timestamp in each prediction, and share rear-scan freshness validation across ROS nodes. Empty or
-  wholly invalid channel frames now cause an immediate fail-safe stop. See `tests/test_channel_timing.py`.
+- Channel timing: preserve source timestamps, reject stale, duplicate and out-of-order frames, and
+  bound the spiking-brain evidence buffer. In live ROS, the parser and brain use the active SafetyGate
+  command timeout (500 ms by default); invalid or empty frames clear buffered evidence and cause an
+  immediate fail-safe stop. Share rear-scan freshness validation across ROS nodes. See
+  `tests/test_channel_timing.py`.
 
 - Add patch 2 (Gazebo / ROS 2 wiring and terrain): a rear lidar (`/scan_rear`) and a bounded reverse
   manoeuvre for `BACK` (`reverse_mps`; refused without fresh rear clearance, also in the standalone
