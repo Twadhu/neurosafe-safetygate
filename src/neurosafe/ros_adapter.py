@@ -310,13 +310,20 @@ def parse_eeg_prediction_payload(
     return prediction
 
 
+CHANNEL_MAX_AGE_S = 1.0  # reject delayed multichannel messages before they become evidence
+
+
 def parse_channel_readings(
-    payload: object, *, now: float, future_tolerance_s: float = 0.05
+    payload: object,
+    *,
+    now: float,
+    future_tolerance_s: float = 0.05,
+    max_age_s: float = CHANNEL_MAX_AGE_S,
 ) -> tuple[dict[str, dict[Command, float]], tuple[str, ...], float]:
     """Validate one multichannel message: ``{"created_at": t, "channels": {name: {cmd: p}}}``.
 
-    A malformed *message* (not an object, no usable timestamp, a timestamp in the future) raises
-    ``TypeError`` or ``ValueError``. A malformed *channel* is dropped and named in the second result, so one
+    A malformed *message* (not an object, no usable timestamp, a timestamp in the future or older
+    than ``max_age_s``) raises ``TypeError`` or ``ValueError``. A malformed *channel* is dropped and named in the second result, so one
     broken microphone cannot silence a healthy EEG channel (each channel must work alone). Returns
     the readings of the valid channels, the rejected channel names and the message timestamp.
     """
@@ -327,6 +334,8 @@ def parse_channel_readings(
         raise TypeError("channel message must be a JSON object")
     if not isfinite(now) or not isfinite(future_tolerance_s) or future_tolerance_s < 0:
         raise ValueError("validation clock and tolerance must be finite")
+    if not isfinite(max_age_s) or max_age_s <= 0:
+        raise ValueError("max_age_s must be finite and positive")
     try:
         created_at = float(payload["created_at"])
         raw_channels = payload["channels"]
@@ -334,6 +343,8 @@ def parse_channel_readings(
         raise ValueError("channel message needs created_at and channels") from exc
     if not isfinite(created_at) or created_at > now + future_tolerance_s:
         raise ValueError("channel message timestamp is invalid or in the future")
+    if now - created_at > max_age_s:
+        raise ValueError(f"channel message is stale ({now - created_at:.2f} s old)")
     if not isinstance(raw_channels, dict):
         raise TypeError("channels must be a JSON object")
     readings: dict[str, dict[Command, float]] = {}
@@ -566,3 +577,22 @@ def steering_intent(
     if abs(angle) <= straight_tolerance_rad:
         return Command.FORWARD
     return Command.LEFT if angle > 0 else Command.RIGHT
+
+
+
+def fresh_value(
+    value: float | None, received_at: float | None, now: float, max_age_s: float
+) -> float | None:
+    """Return a sensor value only while its monotonic-clock timestamp is fresh.
+
+    A stalled, missing or future-dated rear lidar reading is unknown, never clear.
+    """
+
+    if value is None or received_at is None or not isfinite(value):
+        return None
+    if not isfinite(now) or not isfinite(received_at) or not isfinite(max_age_s):
+        return None
+    if max_age_s < 0:
+        return None
+    age = now - received_at
+    return value if 0.0 <= age <= max_age_s else None

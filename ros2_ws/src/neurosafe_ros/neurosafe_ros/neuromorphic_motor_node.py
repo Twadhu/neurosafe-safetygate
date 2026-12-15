@@ -24,6 +24,7 @@ from neurosafe.ros_adapter import (
     actuation_gain_region,
     body_velocity_from_poses,
     controller_speed_scale,
+    fresh_value,
     lidar_point_inflation_for_footprint,
     merge_obstacles,
     parse_channel_readings,
@@ -121,6 +122,7 @@ class NeuromorphicMotorNode(Node):
         self.latest_sources: tuple[str, ...] = ()
         self.latest_heard_sources: tuple[str, ...] = ()
         self.rejected_channels: tuple[str, ...] = ()
+        self.last_channel_stamp = float("-inf")
         if self.fusion:
             names = tuple(
                 part.strip()
@@ -313,30 +315,51 @@ class NeuromorphicMotorNode(Node):
     def rear_clearance(self) -> float | None:
         """Distance to the closest thing behind the chair, or None if it is not known now."""
 
-        if self.rear_obstacle is None or self.rear_received_at is None:
-            return None
-        if time.monotonic() - self.rear_received_at > self.REAR_STALE_S:
-            return None
-        return self.rear_obstacle
+        return fresh_value(
+            self.rear_obstacle, self.rear_received_at, time.monotonic(), self.REAR_STALE_S
+        )
 
     def on_channel_readings(self, message: String) -> None:
         """Feed one multichannel frame to the spiking brain; a decision goes through the gate."""
 
         assert self.brain is not None
+        now = time.time()
         try:
             payload = json.loads(message.data)
-            readings, rejected, _ = parse_channel_readings(payload, now=time.time())
+            readings, rejected, created_at = parse_channel_readings(payload, now=now)
         except (TypeError, ValueError) as exc:
             self.latest_gate_error = f"malformed_channel_message: {exc}"
             self.get_logger().error(self.latest_gate_error)
-            return  # no decision: the watchdog stops the chair if this persists
+            self.intent = Command.STOP
+            self.intent_speed_scale = 0.0
+            self.intent_rate_code = 0.0
+            self.intent_received_at = time.monotonic()
+            self.latest_prediction = None
+            self.latest_gate_result = None
+            self.publish_stop(self.latest_gate_error)
+            return
+        if created_at <= self.last_channel_stamp:
+            self.latest_gate_error = "channel_message_not_newer"
+            return
+        self.last_channel_stamp = created_at
         self.rejected_channels = rejected
         usable = {
             name: readings[name] for name in self.fusion_channels if name in readings
         }
-        prediction = self.brain.push(usable, time.time())
+        if not usable:
+            # Do not let an empty frame trigger a decision from previously buffered evidence.
+            self.latest_gate_error = "no_valid_channel_readings"
+            self.intent = Command.STOP
+            self.intent_speed_scale = 0.0
+            self.intent_rate_code = 0.0
+            self.intent_received_at = time.monotonic()
+            self.latest_prediction = None
+            self.latest_gate_result = None
+            self.publish_stop(self.latest_gate_error)
+            return
+        prediction = self.brain.push(usable, now, observed_at=created_at)
         if prediction is None:
-            return  # the circuit has not decided: the chair holds its last gated intent only
+            return  # insufficient fresh evidence: the existing command expires via the watchdog
         self.latest_sources = tuple(sorted(self.brain.last_agreeing_sources))
         self.latest_heard_sources = tuple(sorted(self.brain.last_sources))
         self.apply_prediction(prediction, self.latest_sources)

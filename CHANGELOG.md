@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Channel timing: reject multichannel messages older than 1 s, duplicate or out-of-order frames; expire
+  buffered spiking-brain evidence after 1.5 s, bound the evidence buffer, preserve the original evidence
+  timestamp in each prediction, and share rear-scan freshness validation across ROS nodes. Empty or
+  wholly invalid channel frames now cause an immediate fail-safe stop. See `tests/test_channel_timing.py`.
+
 - Add patch 2 (Gazebo / ROS 2 wiring and terrain): a rear lidar (`/scan_rear`) and a bounded reverse
   manoeuvre for `BACK` (`reverse_mps`; refused without fresh rear clearance, also in the standalone
   `safety_gate` node); a `channel_hub` node and `/neurosafe/channel_readings` topic that feed the

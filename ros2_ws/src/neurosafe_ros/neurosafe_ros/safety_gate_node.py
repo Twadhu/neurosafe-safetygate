@@ -12,6 +12,7 @@ from std_msgs.msg import Bool, String
 
 from neurosafe.models import RobotContext
 from neurosafe.ros_adapter import (
+    fresh_value,
     parse_eeg_prediction_payload,
     parse_lidar_frame,
     shared_control_velocity,
@@ -77,9 +78,7 @@ class SafetyGateNode(Node):
     def fresh(self, value: float | None, received_at: float | None) -> float | None:
         """``value`` only while its scan is recent; a stalled lidar must not look like a clear one."""
 
-        if value is None or received_at is None:
-            return None
-        return value if time.monotonic() - received_at <= self.SCAN_STALE_S else None
+        return fresh_value(value, received_at, time.monotonic(), self.SCAN_STALE_S)
 
     def on_emergency(self, message: Bool) -> None:
         self.emergency_stop = bool(message.data)
