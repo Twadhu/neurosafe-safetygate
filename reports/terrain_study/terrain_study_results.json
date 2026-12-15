@@ -1,0 +1,315 @@
+{
+  "assumptions": {
+    "surfaces": {
+      "asphalt": {
+        "forward_gain": 1.0,
+        "turn_gain": 1.0,
+        "jitter": 0.01,
+        "brake_factor": 1.0,
+        "speed_cap_mps": null
+      },
+      "mud": {
+        "forward_gain": 0.6,
+        "turn_gain": 0.65,
+        "jitter": 0.06,
+        "brake_factor": 0.8,
+        "speed_cap_mps": 0.22
+      },
+      "slippery": {
+        "forward_gain": 0.9,
+        "turn_gain": 0.45,
+        "jitter": 0.1,
+        "brake_factor": 0.35,
+        "speed_cap_mps": 0.18
+      },
+      "water": {
+        "forward_gain": 0.72,
+        "turn_gain": 0.8,
+        "jitter": 0.04,
+        "brake_factor": 0.6,
+        "speed_cap_mps": 0.2
+      }
+    },
+    "gain_perturbation": "each run draws gains within +-10% of the table",
+    "odometry_noise_mps": 0.01,
+    "free_distance_m": 0.35,
+    "latency_s": 0.3,
+    "cruise_mps": 0.35,
+    "seeds": [
+      100,
+      101,
+      102,
+      103,
+      104,
+      105,
+      106,
+      107,
+      108,
+      109,
+      110,
+      111,
+      112,
+      113,
+      114,
+      115,
+      116,
+      117,
+      118,
+      119,
+      120,
+      121,
+      122,
+      123,
+      124,
+      125,
+      126,
+      127,
+      128,
+      129,
+      130,
+      131,
+      132,
+      133,
+      134,
+      135,
+      136,
+      137,
+      138,
+      139
+    ]
+  },
+  "estimator_with_weave": {
+    "asphalt": {
+      "ticks": 2866,
+      "accuracy": 0.9961618981158409,
+      "unsafe_confusion_share": 0.0
+    },
+    "mud": {
+      "ticks": 1750,
+      "accuracy": 0.6651428571428571,
+      "unsafe_confusion_share": 0.0
+    },
+    "slippery": {
+      "ticks": 764,
+      "accuracy": 1.0,
+      "unsafe_confusion_share": 0.0
+    },
+    "water": {
+      "ticks": 1740,
+      "accuracy": 0.9505747126436782,
+      "unsafe_confusion_share": 0.04942528735632184
+    },
+    "overall": {
+      "ticks": 7120,
+      "accuracy": 0.9040730337078652,
+      "unknown_share": 0.0
+    },
+    "confusion": {
+      "asphalt": {
+        "asphalt": 2855,
+        "mud": 0,
+        "slippery": 0,
+        "water": 11
+      },
+      "mud": {
+        "asphalt": 0,
+        "mud": 1164,
+        "slippery": 0,
+        "water": 586
+      },
+      "slippery": {
+        "asphalt": 0,
+        "mud": 0,
+        "slippery": 764,
+        "water": 0
+      },
+      "water": {
+        "asphalt": 0,
+        "mud": 86,
+        "slippery": 0,
+        "water": 1654
+      }
+    }
+  },
+  "estimator_straight_only": {
+    "asphalt": {
+      "ticks": 4194,
+      "accuracy": 0.6990939437291369,
+      "unsafe_confusion_share": 0.0
+    },
+    "mud": {
+      "ticks": 1924,
+      "accuracy": 0.7255717255717256,
+      "unsafe_confusion_share": 0.0
+    },
+    "slippery": {
+      "ticks": 777,
+      "accuracy": 0.9330759330759331,
+      "unsafe_confusion_share": 0.06692406692406692
+    },
+    "water": {
+      "ticks": 1864,
+      "accuracy": 0.8358369098712446,
+      "unsafe_confusion_share": 0.11856223175965665
+    },
+    "overall": {
+      "ticks": 8759,
+      "accuracy": 0.7547665258591163,
+      "unknown_share": 0.0
+    },
+    "confusion": {
+      "asphalt": {
+        "asphalt": 2932,
+        "mud": 0,
+        "slippery": 1262,
+        "water": 0
+      },
+      "mud": {
+        "asphalt": 0,
+        "mud": 1396,
+        "slippery": 54,
+        "water": 474
+      },
+      "slippery": {
+        "asphalt": 10,
+        "mud": 0,
+        "slippery": 725,
+        "water": 42
+      },
+      "water": {
+        "asphalt": 0,
+        "mud": 221,
+        "slippery": 85,
+        "water": 1558
+      }
+    }
+  },
+  "detection_delay_with_weave": {
+    "asphalt": {
+      "entries": 40,
+      "never_detected": 0,
+      "median_s": 0.30000000000000004,
+      "p90_s": 0.30000000000000004
+    },
+    "mud": {
+      "entries": 40,
+      "never_detected": 1,
+      "median_s": 2.7999999999999927,
+      "p90_s": 3.63999999999999
+    },
+    "slippery": {
+      "entries": 40,
+      "never_detected": 0,
+      "median_s": 0.3999999999999986,
+      "p90_s": 0.8099999999999973
+    },
+    "water": {
+      "entries": 40,
+      "never_detected": 0,
+      "median_s": 0.8999999999999968,
+      "p90_s": 1.099999999999996
+    }
+  },
+  "crossing": {
+    "blind": {
+      "duration_s_mean": 16.68249999999997,
+      "reached_goal": 1.0,
+      "bump_speed_mean_mps": 0.3497413224441591,
+      "bump_speed_without_sensor_mps": 0.3497413224441591
+    },
+    "estimated": {
+      "duration_s_mean": 25.60000000000009,
+      "reached_goal": 1.0,
+      "bump_speed_mean_mps": 0.15064172519363445,
+      "bump_speed_without_sensor_mps": 0.3061235916420267
+    },
+    "oracle": {
+      "duration_s_mean": 25.26750000000009,
+      "reached_goal": 1.0,
+      "bump_speed_mean_mps": 0.15035798114456406,
+      "bump_speed_without_sensor_mps": 0.34952643851814325
+    }
+  },
+  "stopping": {
+    "asphalt": {
+      "blind": {
+        "stop_distance_m_mean": 0.21035619352415327,
+        "stop_distance_m_p95": 0.23452997367124107,
+        "speed_at_alarm_mean": 0.34704439665994447,
+        "outside_free_distance": 0.0
+      },
+      "estimated": {
+        "stop_distance_m_mean": 0.21035619352415327,
+        "stop_distance_m_p95": 0.23452997367124107,
+        "speed_at_alarm_mean": 0.34704439665994447,
+        "outside_free_distance": 0.0
+      },
+      "oracle": {
+        "stop_distance_m_mean": 0.21035619352415327,
+        "stop_distance_m_p95": 0.23452997367124107,
+        "speed_at_alarm_mean": 0.34704439665994447,
+        "outside_free_distance": 0.0
+      }
+    },
+    "mud": {
+      "blind": {
+        "stop_distance_m_mean": 0.12596741593081395,
+        "stop_distance_m_p95": 0.139448552353845,
+        "speed_at_alarm_mean": 0.2124632798783474,
+        "outside_free_distance": 0.0
+      },
+      "estimated": {
+        "stop_distance_m_mean": 0.06055590248796376,
+        "stop_distance_m_p95": 0.06734503171813473,
+        "speed_at_alarm_mean": 0.131280547318901,
+        "outside_free_distance": 0.0
+      },
+      "oracle": {
+        "stop_distance_m_mean": 0.062129488144735845,
+        "stop_distance_m_p95": 0.06883711662198483,
+        "speed_at_alarm_mean": 0.13354834735210408,
+        "outside_free_distance": 0.0
+      }
+    },
+    "slippery": {
+      "blind": {
+        "stop_distance_m_mean": 0.39791023265844566,
+        "stop_distance_m_p95": 0.5038264902264191,
+        "speed_at_alarm_mean": 0.3371509677007962,
+        "outside_free_distance": 0.8
+      },
+      "estimated": {
+        "stop_distance_m_mean": 0.11973755308923276,
+        "stop_distance_m_p95": 0.1497287074065462,
+        "speed_at_alarm_mean": 0.16847147383976552,
+        "outside_free_distance": 0.0
+      },
+      "oracle": {
+        "stop_distance_m_mean": 0.11973755308923276,
+        "stop_distance_m_p95": 0.1497287074065462,
+        "speed_at_alarm_mean": 0.16847147383976552,
+        "outside_free_distance": 0.0
+      }
+    },
+    "water": {
+      "blind": {
+        "stop_distance_m_mean": 0.17211764814497452,
+        "stop_distance_m_p95": 0.19613671181439069,
+        "speed_at_alarm_mean": 0.25514658191396383,
+        "outside_free_distance": 0.0
+      },
+      "estimated": {
+        "stop_distance_m_mean": 0.07131853095705579,
+        "stop_distance_m_p95": 0.08068149814372563,
+        "speed_at_alarm_mean": 0.1457980468079793,
+        "outside_free_distance": 0.0
+      },
+      "oracle": {
+        "stop_distance_m_mean": 0.07131853095705579,
+        "stop_distance_m_p95": 0.08068149814372563,
+        "speed_at_alarm_mean": 0.1457980468079793,
+        "outside_free_distance": 0.0
+      }
+    }
+  }
+}

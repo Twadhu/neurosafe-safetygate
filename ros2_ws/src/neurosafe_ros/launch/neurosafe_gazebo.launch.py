@@ -1,5 +1,6 @@
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, TimerAction
+from launch.conditions import IfCondition, UnlessCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
@@ -9,7 +10,20 @@ from launch_ros.substitutions import FindPackageShare
 
 def generate_launch_description():
     package_share = FindPackageShare("neurosafe_ros")
-    world = PathJoinSubstitution([package_share, "worlds", "neurosafe_world.sdf"])
+    world = PathJoinSubstitution([package_share, "worlds", LaunchConfiguration("world_file")])
+    terrain_course_path = LaunchConfiguration("terrain_course_path")
+    terrain_seed = LaunchConfiguration("terrain_seed")
+    terrain_aware = LaunchConfiguration("terrain_aware")
+    terrain_sensor_miss_rate = LaunchConfiguration("terrain_sensor_miss_rate")
+    fusion_enabled = LaunchConfiguration("fusion_enabled")
+    fusion_channels = LaunchConfiguration("fusion_channels")
+    fusion_decision_rate_hz = LaunchConfiguration("fusion_decision_rate_hz")
+    hub_windows_dir = LaunchConfiguration("hub_windows_dir")
+    hub_intent_script = LaunchConfiguration("hub_intent_script")
+    hub_guided = LaunchConfiguration("hub_guided")
+    hub_seed = LaunchConfiguration("hub_seed")
+    hub_voice_accuracy = LaunchConfiguration("hub_voice_accuracy")
+    hub_throat_accuracy = LaunchConfiguration("hub_throat_accuracy")
     predictions_csv = LaunchConfiguration("predictions_csv")
     held_out_subject = LaunchConfiguration("held_out_subject")
     config_path = LaunchConfiguration("config_path")
@@ -34,7 +48,7 @@ def generate_launch_description():
         PythonLaunchDescriptionSource(
             PathJoinSubstitution([FindPackageShare("ros_gz_sim"), "launch", "gz_sim.launch.py"])
         ),
-        launch_arguments={"gz_args": ["-r -v 3 ", world]}.items(),
+        launch_arguments={"gz_args": ["-r -v 3 ", LaunchConfiguration("gz_extra_args"), " ", world]}.items(),
     )
     bridge = Node(
         package="ros_gz_bridge",
@@ -42,6 +56,7 @@ def generate_launch_description():
         arguments=[
             "/cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist",
             "/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan",
+            "/scan_rear@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan",
             "/odom@nav_msgs/msg/Odometry[gz.msgs.Odometry",
         ],
         output="screen",
@@ -71,9 +86,42 @@ def generate_launch_description():
                     context_checkpoint_path, value_type=str
                 ),
                 "enable_recovery": ParameterValue(enable_recovery, value_type=bool),
+                "terrain_course_path": ParameterValue(terrain_course_path, value_type=str),
+                "terrain_seed": ParameterValue(terrain_seed, value_type=int),
+                "terrain_aware": ParameterValue(terrain_aware, value_type=bool),
+                "terrain_sensor_miss_rate": ParameterValue(
+                    terrain_sensor_miss_rate, value_type=float
+                ),
+                "fusion_enabled": ParameterValue(fusion_enabled, value_type=bool),
+                "fusion_channels": ParameterValue(fusion_channels, value_type=str),
+                "fusion_decision_rate_hz": ParameterValue(
+                    fusion_decision_rate_hz, value_type=float
+                ),
             }
         ],
         output="screen",
+    )
+    channel_hub = TimerAction(
+        period=4.0,
+        actions=[
+            Node(
+                package="neurosafe_ros",
+                executable="channel_hub",
+                condition=IfCondition(fusion_enabled),
+                parameters=[
+                    {
+                        "windows_dir": ParameterValue(hub_windows_dir, value_type=str),
+                        "enabled_channels": ParameterValue(fusion_channels, value_type=str),
+                        "intent_script": ParameterValue(hub_intent_script, value_type=str),
+                        "guided": ParameterValue(hub_guided, value_type=bool),
+                        "seed": ParameterValue(hub_seed, value_type=int),
+                        "voice_accuracy": ParameterValue(hub_voice_accuracy, value_type=float),
+                        "throat_accuracy": ParameterValue(hub_throat_accuracy, value_type=float),
+                    }
+                ],
+                output="screen",
+            )
+        ],
     )
     replay = TimerAction(
         period=4.0,
@@ -81,6 +129,7 @@ def generate_launch_description():
             Node(
                 package="neurosafe_ros",
                 executable="eeg_replay",
+                condition=UnlessCondition(fusion_enabled),
                 parameters=[
                     {
                         "predictions_csv": predictions_csv,
@@ -98,7 +147,23 @@ def generate_launch_description():
 
     return LaunchDescription(
         [
-            DeclareLaunchArgument("predictions_csv"),
+            DeclareLaunchArgument("predictions_csv", default_value=""),
+            DeclareLaunchArgument("world_file", default_value="neurosafe_world.sdf"),
+            # "-s --headless-rendering" runs the simulator without a window (servers, CI).
+            DeclareLaunchArgument("gz_extra_args", default_value=""),
+            DeclareLaunchArgument("terrain_course_path", default_value=""),
+            DeclareLaunchArgument("terrain_seed", default_value="0"),
+            DeclareLaunchArgument("terrain_aware", default_value="true"),
+            DeclareLaunchArgument("terrain_sensor_miss_rate", default_value="0.0"),
+            DeclareLaunchArgument("fusion_enabled", default_value="false"),
+            DeclareLaunchArgument("fusion_channels", default_value="eeg,voice,throat"),
+            DeclareLaunchArgument("fusion_decision_rate_hz", default_value="29.0"),
+            DeclareLaunchArgument("hub_windows_dir", default_value="reports/fusion_study"),
+            DeclareLaunchArgument("hub_intent_script", default_value=""),
+            DeclareLaunchArgument("hub_guided", default_value="false"),
+            DeclareLaunchArgument("hub_seed", default_value="0"),
+            DeclareLaunchArgument("hub_voice_accuracy", default_value="0.90"),
+            DeclareLaunchArgument("hub_throat_accuracy", default_value="0.85"),
             DeclareLaunchArgument("held_out_subject", default_value="1"),
             DeclareLaunchArgument("config_path", default_value="config/default.json"),
             DeclareLaunchArgument("profile", default_value=""),
@@ -121,5 +186,6 @@ def generate_launch_description():
             bridge,
             neuromorphic_motor,
             replay,
+            channel_hub,
         ]
     )

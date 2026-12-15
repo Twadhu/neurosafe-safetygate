@@ -30,6 +30,7 @@ BRAKE_DOUBT = 0.80  # only act if the measured limit is below this fraction of t
 BRAKE_SAFETY = 0.90  # adopt slightly less braking than measured
 MIN_STOP_TRAVEL_M = 0.02
 CRUISE_MPS = 0.44  # fastest forward command the planner asks for
+REVERSE_MPS = 0.18  # speed of an operator-requested reverse manoeuvre (never planned)
 MAX_TURN_RPS = 1.25  # fastest turn command the planner asks for
 GOVERNOR_SCALES = (0.7, 0.45, 0.25)  # speed fractions tried when braking distance is too long
 STOP_TICKS_MAX = 30  # longest braking sweep checked when actuator dynamics are known
@@ -367,6 +368,7 @@ class MotorController:
         cruise_mps: float = CRUISE_MPS,
         max_turn_rps: float = MAX_TURN_RPS,
         command_cap_mps: float | None = None,
+        reverse_mps: float = REVERSE_MPS,
     ) -> None:
         if mode not in MODES:
             raise ValueError(f"Unknown mode: {mode}")
@@ -378,6 +380,13 @@ class MotorController:
                 raise ValueError(f"{name} must be in (0, {ceiling}]")
         self.cruise_mps = float(cruise_mps)
         self.max_turn_rps = float(max_turn_rps)
+        # Speed of the operator-requested BACK manoeuvre. The planner never reverses on its own.
+        if not (isfinite(reverse_mps) and 0 < reverse_mps <= cruise_mps):
+            raise ValueError("reverse_mps must be positive, finite and no faster than cruise_mps")
+        self.reverse_mps = float(reverse_mps)
+        # Limits the terrain policy sets at run time. They may only lower speed and add margin.
+        self.terrain_cap_mps: float | None = None
+        self.terrain_margin_m = 0.0
         # Largest forward command, even when a stale body model over-compensates for a slow
         # floor. None keeps the earlier behaviour.
         if command_cap_mps is not None and not (isfinite(command_cap_mps) and command_cap_mps > 0):
@@ -573,7 +582,9 @@ class MotorController:
         moving = decision.motion != Twist()
         command = Command.FORWARD if moving else Command.STOP
         clearance = (
-            self.clearance_for(observation.pose, decision.motion, observation.obstacles)
+            self.clearance_for(
+                observation.pose, decision.motion, self._path_obstacles(observation, decision)
+            )
             if fresh and moving and valid_motion
             else None
         )
@@ -640,19 +651,31 @@ class MotorController:
             self._applied = self._velocity  # what the body actually followed this tick
         return action
 
+    def set_terrain_limits(self, cap_mps: float | None, margin_m: float = 0.0) -> None:
+        """Apply the terrain policy's current limits (None / 0 removes them)."""
+
+        if cap_mps is not None and not (isfinite(cap_mps) and cap_mps > 0):
+            raise ValueError("terrain cap must be positive and finite or None")
+        if not (isfinite(margin_m) and margin_m >= 0):
+            raise ValueError("terrain margin must be non-negative and finite")
+        self.terrain_cap_mps = cap_mps
+        self.terrain_margin_m = float(margin_m)
+
     def speed_cap(self) -> float | None:
         """Largest forward command that still stops within the guaranteed sight distance."""
 
         if self.dynamics is None or self.dynamics.brake is None or self.sight_m is None:
             return None
         gain = max(self.model.forward, self.braking_gain_floor)
-        travel = max(self.sight_m - self.stop_margin_m, MIN_STOP_TRAVEL_M)
+        travel = max(self.sight_m - self.stop_margin_m - self.terrain_margin_m, MIN_STOP_TRAVEL_M)
         return (2 * self.dynamics.brake * travel) ** 0.5 / gain
 
     def _limit_command(self, action: Action) -> Action:
         cap = self.speed_cap()
         if self.command_cap_mps is not None:
             cap = self.command_cap_mps if cap is None else min(cap, self.command_cap_mps)
+        if self.terrain_cap_mps is not None:
+            cap = self.terrain_cap_mps if cap is None else min(cap, self.terrain_cap_mps)
         if cap is not None and action.motion.forward > cap:
             return replace(action, motion=action.motion.scaled(cap / action.motion.forward))
         return action
@@ -722,6 +745,14 @@ class MotorController:
                 else:
                     self.network.reinforce(reward, now)
 
+        if intent == Command.BACK:
+            # Reversing is a deliberate operator manoeuvre. It does not need a route, and being
+            # boxed in is exactly when it must still work, so it is decided before planning.
+            self.network.discard_eligibility()
+            return self._remember(
+                observation, self._reverse(observation, now, input_speed_scale)
+            )
+
         pose = observation.pose
         if hypot(goal[0] - pose.x, goal[1] - pose.y) <= 0.14:
             return self._remember(observation, replace(standby, reason="destination reached"))
@@ -761,6 +792,46 @@ class MotorController:
             skill, applied_motion, Decision.EXECUTE, f"selected {skill}", target, scores
         )
         return self._remember(observation, self.guard(observation, now, proposed))
+
+    @staticmethod
+    def _path_obstacles(observation: Observation, decision: Action) -> tuple:
+        """Obstacles that can still be hit while ``decision`` is carried out.
+
+        A reverse manoeuvre moves away from everything ahead of the chair, so those obstacles are
+        left out; otherwise a chair that is too close to something in front could never back away
+        from it. Everything beside or behind the chair centre still counts.
+        """
+
+        if decision.skill != "reverse":
+            return observation.obstacles
+        pose = observation.pose
+        direction = (cos(pose.heading), sin(pose.heading))
+        return tuple(
+            item for item in observation.obstacles
+            if (item.x - pose.x) * direction[0] + (item.y - pose.y) * direction[1] <= 0.05
+        )
+
+    def _reverse(self, observation: Observation, now: float, input_speed_scale: float) -> Action:
+        """Back straight up if the swept path behind the chair is clear, otherwise hold."""
+
+        pose = observation.pose
+        magnitude = limit(self.reverse_mps / self.model.forward, 0.05, self.cruise_mps)
+        motion = Twist(-magnitude, 0.0)
+        behind = self._path_obstacles(observation, Action("reverse", motion, Decision.EXECUTE, ""))
+        clearance = self.clearance_for(pose, motion, behind)
+        if self.dynamics is not None and clearance < SAFE_MARGIN:
+            for scale in GOVERNOR_SCALES:
+                slower = motion.scaled(scale)
+                clearance = self.clearance_for(pose, slower, behind)
+                if clearance >= SAFE_MARGIN:
+                    motion = slower
+                    break
+        if clearance < SAFE_MARGIN:
+            return Action("wait", Twist(), Decision.EXECUTE,
+                          "reverse refused: no clear space behind", None, {}, clearance)
+        proposed = Action("reverse", motion.scaled(input_speed_scale), Decision.EXECUTE,
+                          "reverse (BACK intent)", None, {"reverse": 1.0})
+        return self.guard(observation, now, proposed)
 
     def _remember(self, observation: Observation, output: Action) -> Action:
         self._prior = observation

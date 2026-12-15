@@ -303,6 +303,18 @@ collisions. Simulator only; one circular obstacle in an open arena.
 
 See [the phase-2d recovery report](reports/phase2d_recovery_margin_2026-12-08.md).
 
+## Gazebo wiring, reverse and terrain (patch 2)
+
+The 3D chair now has a rear lidar, can reverse on a `BACK` intent when the space behind is clear, can take
+EEG, voice and silent-speech readings through one ROS topic, and can drive over a course with asphalt,
+mud, slippery ground, water, a bump and a pothole. The chair is not told the surface: it estimates it
+from how it actually moves and only ever slows down or adds margin. In the study (`python -m
+neurosafe.terrain_study`) it stops inside the free distance on slippery ground where the blind chair does
+not, at the price of a crossing about 50% slower. Surface effects are injected by the motor node (not by
+Gazebo friction), the pothole has no depth, and voice and throat are simulated. Simulation only.
+
+See [terrain guide](docs/terrain.md) and [the Gazebo guide](docs/ros2_gazebo.md).
+
 ## Phase 3: recorded EEG steering with contextual memory
 
 The contextual controller's memory can now be saved and loaded (`embodied/checkpoint.py`; a bad file

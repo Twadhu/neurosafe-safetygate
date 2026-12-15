@@ -22,13 +22,28 @@ from neurosafe.models import Command, Prediction, RobotContext
 from neurosafe.ros_adapter import (
     LidarFrame,
     actuation_gain_region,
+    body_velocity_from_poses,
+    controller_speed_scale,
+    fresh_value,
     lidar_point_inflation_for_footprint,
+    merge_obstacles,
+    parse_channel_readings,
     parse_eeg_prediction_payload,
     parse_lidar_frame,
     pose_from_quaternion,
     project_lidar_obstacles,
+    steering_intent,
 )
 from neurosafe.safety_gate import SafetyGateConfig
+from neurosafe.spiking_brain import StreamingBrain
+from neurosafe.terrain import (
+    GroundSensor,
+    HazardMemory,
+    TerrainCourse,
+    TerrainEstimator,
+    TerrainPlant,
+    TerrainPolicy,
+)
 from neurosafe.wheelchair import get_profile
 
 
@@ -38,6 +53,9 @@ class NeuromorphicMotorNode(Node):
     # SDF footprint includes the base and the outer wheel-to-wheel envelope.
     GAZEBO_FOOTPRINT_LENGTH_M = 0.55
     GAZEBO_FOOTPRINT_WIDTH_M = 0.55
+    # The rear lidar sits behind the base and faces backwards (see the SDF world).
+    REAR_SENSOR_OFFSET_M = 0.285
+    REAR_STALE_S = 0.5
 
     def __init__(self) -> None:
         super().__init__("neurosafe_neuromorphic_motor")
@@ -65,6 +83,19 @@ class NeuromorphicMotorNode(Node):
         self.declare_parameter("gate_confirm_window", 1)
         self.declare_parameter("gate_health_monitor", False)
         self.declare_parameter("gate_health_flip_limit", 4)
+        # Multichannel mode: intent comes from the spiking fusion brain (EEG, voice, silent
+        # speech) on /neurosafe/channel_readings instead of one EEG prediction per message.
+        self.declare_parameter("fusion_enabled", False)
+        self.declare_parameter("fusion_channels", "eeg,voice,throat")
+        self.declare_parameter("fusion_seed", 0)
+        self.declare_parameter("fusion_decision_rate_hz", 29.0)
+        # "" keeps the unchanged floor model; a course JSON turns on terrain handling.
+        self.declare_parameter("terrain_course_path", "")
+        self.declare_parameter("terrain_seed", 0)
+        self.declare_parameter("terrain_sensor_miss_rate", 0.0)
+        # False keeps the surface effects but removes every defence (no estimator, no caps, no
+        # ground sensor): the terrain-blind chair that the aware one is compared with.
+        self.declare_parameter("terrain_aware", True)
 
         config_path = Path(str(self.get_parameter("config_path").value))
         try:
@@ -76,6 +107,7 @@ class NeuromorphicMotorNode(Node):
         self.profile = get_profile(str(self.get_parameter("profile").value))
         self.body_velocity = Twist()
         # The profile can only make the EEG-input gate stricter; its thresholds stay as given.
+        self.fusion = bool(self.get_parameter("fusion_enabled").value)
         self.input_gate = GuardedGate.from_options(
             config if self.profile is None else self.profile.apply_to(config),
             temperature=float(self.get_parameter("gate_temperature").value),
@@ -83,7 +115,34 @@ class NeuromorphicMotorNode(Node):
             confirm_window=int(self.get_parameter("gate_confirm_window").value),
             health=bool(self.get_parameter("gate_health_monitor").value),
             health_flip_limit=int(self.get_parameter("gate_health_flip_limit").value),
+            channel_policy=self.fusion,
         )
+        # The live brain may use no evidence older than the gate can execute.
+        self.channel_max_age_s = self.input_gate.config.command_timeout_ms / 1000.0
+        self.brain: StreamingBrain | None = None
+        self.fusion_channels: tuple[str, ...] = ()
+        self.latest_sources: tuple[str, ...] = ()
+        self.latest_heard_sources: tuple[str, ...] = ()
+        self.rejected_channels: tuple[str, ...] = ()
+        self.last_channel_stamp = float("-inf")
+        if self.fusion:
+            names = tuple(
+                part.strip()
+                for part in str(self.get_parameter("fusion_channels").value).split(",")
+                if part.strip()
+            )
+            if not names or any(name not in ("eeg", "voice", "throat") for name in names):
+                raise ValueError("fusion_channels must list eeg, voice and/or throat")
+            from neurosafe.spiking_brain import BrainConfig
+
+            self.fusion_channels = names
+            self.brain = StreamingBrain(
+                names,
+                BrainConfig(decision_rate_hz=float(
+                    self.get_parameter("fusion_decision_rate_hz").value)),
+                seed=int(self.get_parameter("fusion_seed").value),
+                max_evidence_age_s=self.channel_max_age_s,
+            )
         self.motor, memory_status = build_motor_controller(
             str(self.get_parameter("controller_kind").value),
             config,
@@ -111,8 +170,35 @@ class NeuromorphicMotorNode(Node):
             self.low_gain_forward_scale,
             self.low_gain_turn_scale,
         )
+        self.course: TerrainCourse | None = None
+        self.terrain_aware = bool(self.get_parameter("terrain_aware").value)
+        course_path = str(self.get_parameter("terrain_course_path").value)
+        if course_path:
+            self.course = TerrainCourse.load(course_path)
+            dynamics = self.profile.dynamics if self.profile is not None else None
+            brake = dynamics.brake if dynamics is not None and dynamics.brake else 0.5
+            self.terrain_plant = TerrainPlant(brake, int(self.get_parameter("terrain_seed").value))
+            self.terrain_estimator = TerrainEstimator(0.1)
+            self.terrain_policy = TerrainPolicy(brake_mps2=brake)
+            self.hazard_memory = HazardMemory()
+            self.ground_sensor = GroundSensor(
+                self.course,
+                # A pothole has its real size already; the planner's buffer adds the safety distance.
+                inflation_m=0.0,
+                miss_rate=float(self.get_parameter("terrain_sensor_miss_rate").value),
+                seed=int(self.get_parameter("terrain_seed").value),
+            )
+            self.terrain_zone = "base"
+            self.terrain_feature: str | None = None
+        self._previous_motion = Twist()
+        self._previous_pose: tuple[Pose, float] | None = None
+        self.terrain_belief = None
+        self.terrain_limits = None
         self.pose: Pose | None = None
         self.lidar_frame: LidarFrame | None = None
+        self.rear_frame: LidarFrame | None = None
+        self.rear_received_at: float | None = None
+        self.rear_obstacle: float | None = None
         self.odom_received_at: float | None = None
         self.scan_received_at: float | None = None
         self.closest_obstacle: float | None = None
@@ -136,6 +222,13 @@ class NeuromorphicMotorNode(Node):
         self.create_subscription(
             LaserScan, "/scan", self.on_scan, qos_profile_sensor_data
         )
+        self.create_subscription(
+            LaserScan, "/scan_rear", self.on_rear_scan, qos_profile_sensor_data
+        )
+        if self.fusion:
+            self.create_subscription(
+                String, "/neurosafe/channel_readings", self.on_channel_readings, 10
+            )
         self.create_subscription(
             Bool, "/neurosafe/emergency_stop", self.on_emergency, 10
         )
@@ -201,6 +294,84 @@ class NeuromorphicMotorNode(Node):
             return
         self.closest_obstacle = self.lidar_frame.closest_range_m
 
+    def on_rear_scan(self, message: LaserScan) -> None:
+        """Rear lidar: gives the clearance behind the chair that a BACK command needs."""
+
+        try:
+            self.rear_frame = parse_lidar_frame(
+                message.ranges,
+                angle_min=message.angle_min,
+                angle_increment=message.angle_increment,
+                range_min=message.range_min,
+                range_max=message.range_max,
+            )
+        except ValueError as exc:
+            # A corrupt rear scan must read as "unknown", which refuses BACK, never as "clear".
+            self.rear_frame = None
+            self.rear_obstacle = None
+            self.rear_received_at = None
+            self.get_logger().error(f"invalid_rear_scan: {exc}")
+            return
+        self.rear_received_at = time.monotonic()
+        self.rear_obstacle = self.rear_frame.closest_range_m
+
+    def rear_clearance(self) -> float | None:
+        """Distance to the closest thing behind the chair, or None if it is not known now."""
+
+        return fresh_value(
+            self.rear_obstacle, self.rear_received_at, time.monotonic(), self.REAR_STALE_S
+        )
+
+    def reject_channel_frame(self, reason: str) -> None:
+        """Fail closed when a channel frame is malformed, stale, replayed or empty."""
+
+        self.latest_gate_error = reason
+        self.get_logger().error(reason)
+        self.intent = Command.STOP
+        self.intent_speed_scale = 0.0
+        self.intent_rate_code = 0.0
+        self.intent_received_at = time.monotonic()
+        self.latest_prediction = None
+        self.latest_gate_result = None
+        self.latest_sources = ()
+        self.latest_heard_sources = ()
+        if self.brain is not None:
+            self.brain.reset()
+        self.publish_stop(reason)
+
+    def on_channel_readings(self, message: String) -> None:
+        """Feed one multichannel frame to the spiking brain; a decision goes through the gate."""
+
+        assert self.brain is not None
+        now = time.time()
+        try:
+            payload = json.loads(message.data)
+            readings, rejected, created_at = parse_channel_readings(
+                payload, now=now, max_age_s=self.channel_max_age_s
+            )
+        except (TypeError, ValueError) as exc:
+            self.reject_channel_frame(f"malformed_channel_message: {exc}")
+            return
+        if created_at <= self.last_channel_stamp:
+            self.reject_channel_frame("channel_message_not_newer")
+            return
+        self.last_channel_stamp = created_at
+        self.rejected_channels = rejected
+        usable = {
+            name: readings[name] for name in self.fusion_channels if name in readings
+        }
+        if not usable:
+            # An empty frame must not reuse old buffered evidence or leave old motion active.
+            self.reject_channel_frame("no_valid_channel_readings")
+            return
+        self.latest_gate_error = ""
+        prediction = self.brain.push(usable, now, observed_at=created_at)
+        if prediction is None:
+            return  # insufficient fresh evidence: the existing command expires via the watchdog
+        self.latest_sources = tuple(sorted(self.brain.last_agreeing_sources))
+        self.latest_heard_sources = tuple(sorted(self.brain.last_sources))
+        self.apply_prediction(prediction, self.latest_sources)
+
     def on_emergency(self, message: Bool) -> None:
         self.emergency_stop = bool(message.data)
         if self.emergency_stop:
@@ -225,17 +396,25 @@ class NeuromorphicMotorNode(Node):
             self.publish_stop("malformed_prediction")
             return
 
+        self.apply_prediction(prediction, None)
+
+    def apply_prediction(self, prediction: Prediction, sources) -> None:
+        """Run one decoded intent through the SafetyGate (with its sources, if known)."""
+
         context = RobotContext(
             obstacle_distance_m=self.closest_obstacle,
             emergency_stop=self.emergency_stop,
             now=time.time(),
+            rear_obstacle_distance_m=self.rear_clearance(),
         )
-        result = self.input_gate.evaluate(prediction, context)
+        result = self.input_gate.evaluate(prediction, context, sources)
         self.latest_prediction = prediction
         self.latest_gate_result = result
         self.latest_gate_error = ""
         self.intent = result.output_command
-        self.intent_speed_scale = result.speed_scale
+        self.intent_speed_scale = controller_speed_scale(
+            result, self.input_gate.config.restricted_speed_scale
+        )
         self.intent_received_at = time.monotonic()
 
     def obstacles_from_scan(self):
@@ -246,11 +425,60 @@ class NeuromorphicMotorNode(Node):
             self.GAZEBO_FOOTPRINT_WIDTH_M,
             RADIUS,
         )
-        return project_lidar_obstacles(
+        front = project_lidar_obstacles(
             self.lidar_frame,
             self.pose,
             obstacle_radius_m=point_inflation,
         )
+        groups = [front]
+        if self.rear_clearance() is not None and self.rear_frame is not None:
+            groups.append(
+                project_lidar_obstacles(
+                    self.rear_frame,
+                    self.pose,
+                    sensor_offset_m=self.REAR_SENSOR_OFFSET_M,
+                    sensor_yaw_rad=math.pi,
+                    obstacle_radius_m=point_inflation,
+                )
+            )
+        if self.course is not None and self.terrain_aware:
+            # Potholes are invisible to the lidar; the ground sensor reports them as obstacles.
+            groups.append(self.hazard_memory.update(
+                self.pose, self.ground_sensor.potholes_ahead(self.pose)))
+        return merge_obstacles(*groups)
+
+    def measured_motion(self) -> Twist | None:
+        """Body velocity from two consecutive odometry poses (None until there are two)."""
+
+        if self.pose is None or self.odom_received_at is None:
+            return None
+        previous, self._previous_pose = self._previous_pose, (self.pose, self.odom_received_at)
+        if previous is None:
+            return None
+        before, before_time = previous
+        return body_velocity_from_poses(before, self.pose, self.odom_received_at - before_time)
+
+    def update_terrain(self) -> tuple[str, float, float]:
+        """Estimate the ground from motion, set the controller's limits, return the floor label.
+
+        Returns (floor_zone, plant_forward_scale, plant_turn_scale). Terrain mode drives the plant
+        model itself in ``publish_action``, so the two scales are 1.0 here.
+        """
+
+        measured = self.measured_motion()
+        if not self.terrain_aware:
+            return "base", 1.0, 1.0
+        if measured is not None:
+            self.terrain_belief = self.terrain_estimator.update(self._previous_motion, measured)
+        belief = self.terrain_belief or self.terrain_estimator.belief()
+        bump = self.ground_sensor.bump_distance(self.pose)
+        self.terrain_limits = self.terrain_policy.limits(belief, bump)
+        self.motor.set_terrain_limits(
+            self.terrain_limits.speed_cap_mps, self.terrain_limits.extra_margin_m
+        )
+        if belief.evidence >= self.terrain_estimator.min_evidence and belief.confidence >= 0.6:
+            self.terrain_zone = belief.best
+        return self.terrain_zone, 1.0, 1.0
 
     def control_tick(self) -> None:
         now = time.monotonic()
@@ -296,13 +524,16 @@ class NeuromorphicMotorNode(Node):
             self.publish_action(action, self.latest_gate_error)
             return
 
-        floor_zone, plant_forward_scale, plant_turn_scale = actuation_gain_region(
-            self.pose.x,
-            self.low_gain_start_x,
-            self.low_gain_end_x,
-            self.low_gain_forward_scale,
-            self.low_gain_turn_scale,
-        )
+        if self.course is not None:
+            floor_zone, plant_forward_scale, plant_turn_scale = self.update_terrain()
+        else:
+            floor_zone, plant_forward_scale, plant_turn_scale = actuation_gain_region(
+                self.pose.x,
+                self.low_gain_start_x,
+                self.low_gain_end_x,
+                self.low_gain_forward_scale,
+                self.low_gain_turn_scale,
+            )
         observation = Observation(
             timestamp=observation_time,
             pose=self.pose,
@@ -326,6 +557,18 @@ class NeuromorphicMotorNode(Node):
             self.latest_gate_error = "prediction_watchdog_timeout"
         else:
             intent, speed_scale = self.intent, self.intent_speed_scale
+        if intent == Command.BACK:
+            # The gate checked the space behind when the command arrived; check it again every
+            # tick, because the chair keeps moving and the rear scan can go stale or fail.
+            rear = self.rear_clearance()
+            if rear is None:
+                intent, speed_scale = Command.STOP, 0.0
+                self.latest_gate_result = None
+                self.latest_gate_error = "rear_clearance_unknown"
+            elif rear < self.input_gate.config.minimum_rear_distance_m:
+                intent, speed_scale = Command.STOP, 0.0
+                self.latest_gate_result = None
+                self.latest_gate_error = "rear_obstacle_too_close"
 
         self.intent = intent
         self.intent_speed_scale = speed_scale
@@ -411,6 +654,54 @@ class NeuromorphicMotorNode(Node):
             },
         }
 
+    def fusion_payload(self) -> dict[str, object] | None:
+        """What the spiking fusion brain heard and decided (None outside fusion mode)."""
+
+        if self.brain is None:
+            return None
+        result = self.brain.last_result
+        payload: dict[str, object] = {
+            "channels": list(self.fusion_channels),
+            "sources_of_last_decision": list(self.latest_sources),
+            "sources_agreeing": list(self.latest_sources),
+            "sources_heard": list(self.latest_heard_sources),
+            "rejected_channels": list(self.rejected_channels),
+        }
+        if result is not None:
+            payload.update(
+                {
+                    "rates_hz": {
+                        command.value: float(rate)
+                        for command, rate in zip(result.commands, result.rates_hz[0], strict=True)
+                    },
+                    "decision": result.command(0).value,
+                    "decision_time_s": (
+                        None if math.isnan(result.time_s[0]) else float(result.time_s[0])
+                    ),
+                    "excitatory_spikes": int(result.spikes[0]),
+                }
+            )
+        return payload
+
+    def terrain_payload(self) -> dict[str, object] | None:
+        if self.course is None:
+            return None
+        belief = self.terrain_belief
+        limits = self.terrain_limits
+        return {
+            "true_surface": (
+                self.course.surface_at(self.pose.x, self.pose.y) if self.pose else None
+            ),
+            "estimated_surface": belief.best if belief is not None else None,
+            "estimate_probabilities": dict(belief.probabilities) if belief is not None else {},
+            "estimate_evidence": belief.evidence if belief is not None else 0.0,
+            "controller_zone": self.terrain_zone,
+            "feature_under_chair": self.terrain_feature,
+            "speed_cap_mps": limits.speed_cap_mps if limits is not None else None,
+            "extra_margin_m": limits.extra_margin_m if limits is not None else 0.0,
+            "limit_reason": limits.reason if limits is not None else "",
+        }
+
     def operator_need(self) -> str:
         """Which way the planned route needs the operator to steer (for guided EEG replay)."""
 
@@ -418,6 +709,14 @@ class NeuromorphicMotorNode(Node):
             return "UNKNOWN"
         route = getattr(self.motor, "route", ())
         return RecordedIntent.need(self.pose, route, self.goal).value
+
+    def operator_intent(self) -> str:
+        """FORWARD when already on course, else LEFT / RIGHT (for the guided channel hub)."""
+
+        if self.pose is None:
+            return "UNKNOWN"
+        route = getattr(self.motor, "route", ())
+        return steering_intent(self.pose, route, self.goal).value
 
     def publish_action(
         self,
@@ -433,9 +732,20 @@ class NeuromorphicMotorNode(Node):
             # the chair never starts or stops harder than the occupant is meant to feel.
             self.body_velocity = self.profile.dynamics.slew(self.body_velocity, motion)
             motion = self.body_velocity
+        self._previous_motion = Twist(float(motion.forward), float(motion.turn))
         velocity = RosTwist()
-        velocity.linear.x = float(motion.forward * plant_forward_scale)
-        velocity.angular.z = float(motion.turn * plant_turn_scale)
+        if self.course is not None and self.pose is not None:
+            # The surface under the chair decides how the body follows the command. This is a
+            # simulated floor effect injected here, not a change to Gazebo's wheel friction.
+            surface = self.course.surface_at(self.pose.x, self.pose.y)
+            feature = self.course.feature_at(self.pose.x, self.pose.y)
+            self.terrain_feature = feature
+            actual = self.terrain_plant.step(surface, motion, 0.1, feature)
+            velocity.linear.x = float(actual.forward)
+            velocity.angular.z = float(actual.turn)
+        else:
+            velocity.linear.x = float(motion.forward * plant_forward_scale)
+            velocity.angular.z = float(motion.turn * plant_turn_scale)
         self.velocity_publisher.publish(velocity)
 
         gate = self.latest_gate_result
@@ -444,6 +754,7 @@ class NeuromorphicMotorNode(Node):
         status.data = json.dumps(
             {
                 "operator_need": self.operator_need(),
+                "operator_intent": self.operator_intent(),
                 "requested_command": (
                     self.latest_prediction.command.value
                     if self.latest_prediction is not None
@@ -473,6 +784,9 @@ class NeuromorphicMotorNode(Node):
                 "plant_turn_scale": plant_turn_scale,
                 "body_zone": self.motor.zone,
                 "closest_obstacle_m": self.closest_obstacle,
+                "rear_clearance_m": self.rear_clearance(),
+                "fusion": self.fusion_payload(),
+                "terrain": self.terrain_payload(),
                 "lidar_valid_beams": (
                     self.lidar_frame.valid_beams if self.lidar_frame is not None else 0
                 ),
@@ -524,6 +838,7 @@ class NeuromorphicMotorNode(Node):
     def publish_stop(self, reason: str) -> None:
         self.intent_rate_code = 0.0
         self.body_velocity = Twist()
+        self._previous_motion = Twist()
         self.velocity_publisher.publish(RosTwist())
         status = String()
         status.data = json.dumps(

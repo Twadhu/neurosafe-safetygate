@@ -13,6 +13,7 @@ setup(
         ("share/" + package_name, ["package.xml"]),
         ("share/" + package_name + "/launch", glob("launch/*.launch.py")),
         ("share/" + package_name + "/worlds", glob("worlds/*.sdf")),
+        ("share/" + package_name + "/config", glob("config/*.json")),
     ],
     install_requires=["setuptools"],
     zip_safe=True,
@@ -25,6 +26,7 @@ setup(
             "eeg_replay = neurosafe_ros.eeg_replay_node:main",
             "safety_gate = neurosafe_ros.safety_gate_node:main",
             "neuromorphic_motor = neurosafe_ros.neuromorphic_motor_node:main",
+            "channel_hub = neurosafe_ros.channel_hub_node:main",
         ],
     },
 )

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import time
-from math import isfinite
 
 import rclpy
 from geometry_msgs.msg import Twist
@@ -11,13 +10,20 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool, String
 
-from neurosafe.models import Command, Prediction, RobotContext
-from neurosafe.ros_adapter import shared_control_velocity
+from neurosafe.models import RobotContext
+from neurosafe.ros_adapter import (
+    fresh_value,
+    parse_eeg_prediction_payload,
+    parse_lidar_frame,
+    shared_control_velocity,
+)
 from neurosafe.safety_gate import SafetyGate, SafetyGateConfig
 
 
 class SafetyGateNode(Node):
     """Apply SafetyGate to EEG predictions and publish safe robot velocity."""
+
+    SCAN_STALE_S = 0.5  # a scan older than this is treated as no scan at all
 
     def __init__(self) -> None:
         super().__init__("neurosafe_safety_gate")
@@ -30,6 +36,9 @@ class SafetyGateNode(Node):
             config = SafetyGateConfig()
         self.gate = SafetyGate(config)
         self.closest_obstacle: float | None = None
+        self.scan_received_at: float | None = None
+        self.rear_obstacle: float | None = None
+        self.rear_received_at: float | None = None
         self.emergency_stop = False
         self.last_prediction_monotonic: float | None = None
         self.watchdog_stopped = False
@@ -37,12 +46,39 @@ class SafetyGateNode(Node):
         self.status_publisher = self.create_publisher(String, "/neurosafe/status", 10)
         self.create_subscription(String, "/neurosafe/eeg_prediction", self.on_prediction, 10)
         self.create_subscription(LaserScan, "/scan", self.on_scan, qos_profile_sensor_data)
+        self.create_subscription(
+            LaserScan, "/scan_rear", self.on_rear_scan, qos_profile_sensor_data
+        )
         self.create_subscription(Bool, "/neurosafe/emergency_stop", self.on_emergency, 10)
         self.create_timer(0.1, self.watchdog)
 
+    @staticmethod
+    def closest_from(message: LaserScan) -> float | None:
+        """Closest valid return, or None when the scan is corrupt (too few valid beams)."""
+
+        try:
+            return parse_lidar_frame(
+                message.ranges,
+                angle_min=message.angle_min,
+                angle_increment=message.angle_increment,
+                range_min=message.range_min,
+                range_max=message.range_max,
+            ).closest_range_m
+        except ValueError:
+            return None
+
     def on_scan(self, message: LaserScan) -> None:
-        valid = [distance for distance in message.ranges if isfinite(distance) and distance > 0]
-        self.closest_obstacle = min(valid) if valid else None
+        self.closest_obstacle = self.closest_from(message)
+        self.scan_received_at = time.monotonic()
+
+    def on_rear_scan(self, message: LaserScan) -> None:
+        self.rear_obstacle = self.closest_from(message)
+        self.rear_received_at = time.monotonic()
+
+    def fresh(self, value: float | None, received_at: float | None) -> float | None:
+        """``value`` only while its scan is recent; a stalled lidar must not look like a clear one."""
+
+        return fresh_value(value, received_at, time.monotonic(), self.SCAN_STALE_S)
 
     def on_emergency(self, message: Bool) -> None:
         self.emergency_stop = bool(message.data)
@@ -51,15 +87,7 @@ class SafetyGateNode(Node):
 
     def on_prediction(self, message: String) -> None:
         try:
-            payload = json.loads(message.data)
-            probabilities = {
-                Command(name): float(value) for name, value in payload["probabilities"].items()
-            }
-            prediction = Prediction(
-                command=Command(payload["command"]),
-                probabilities=probabilities,
-                created_at=float(payload["created_at"]),
-            )
+            prediction = parse_eeg_prediction_payload(json.loads(message.data), now=time.time())
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             self.get_logger().error(f"Rejected malformed prediction: {exc}")
             self.publish_stop("malformed_prediction")
@@ -67,21 +95,23 @@ class SafetyGateNode(Node):
 
         self.last_prediction_monotonic = time.monotonic()
         self.watchdog_stopped = False
-        if self.closest_obstacle is None:
+        closest = self.fresh(self.closest_obstacle, self.scan_received_at)
+        if closest is None:
             self.publish_stop("lidar_unavailable")
             return
 
         result = self.gate.evaluate(
             prediction,
             RobotContext(
-                obstacle_distance_m=self.closest_obstacle,
+                obstacle_distance_m=closest,
                 emergency_stop=self.emergency_stop,
+                rear_obstacle_distance_m=self.fresh(self.rear_obstacle, self.rear_received_at),
             ),
         )
         velocity = shared_control_velocity(
             result.output_command,
             result.speed_scale,
-            self.closest_obstacle,
+            closest,
             normal_speed_mps=self.gate.config.normal_speed_mps,
             minimum_obstacle_distance_m=self.gate.config.minimum_obstacle_distance_m,
         )
@@ -98,7 +128,8 @@ class SafetyGateNode(Node):
                 "confidence": result.confidence,
                 "entropy": result.entropy,
                 "speed_scale": result.speed_scale,
-                "closest_obstacle_m": self.closest_obstacle,
+                "closest_obstacle_m": closest,
+                "rear_clearance_m": self.fresh(self.rear_obstacle, self.rear_received_at),
                 "reasons": list(result.reasons),
             }
         )

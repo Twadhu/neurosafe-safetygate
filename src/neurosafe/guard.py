@@ -8,9 +8,11 @@ Confirmation and stream health may stop it.
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 
 from .calibration import TemperatureCalibrator
+from .channels import PolicyGate
 from .health import HealthConfig, HealthMonitor
 from .models import Command, Decision, Prediction, RobotContext, SafetyResult
 from .safety_gate import SafetyGate, SafetyGateConfig
@@ -39,9 +41,12 @@ class GuardedGate:
         calibrator: TemperatureCalibrator | None = None,
         persistence: PersistenceRule | None = None,
         monitor: HealthMonitor | None = None,
+        channel_gate: PolicyGate | None = None,
     ) -> None:
         self.gate = SafetyGate(config)
         self.config = self.gate.config
+        # Optional channel-aware thresholds. Without source metadata, the plain gate remains active.
+        self.channel_gate = channel_gate
         self.calibrator = calibrator
         self.persistence = persistence
         self.monitor = monitor
@@ -57,6 +62,7 @@ class GuardedGate:
         confirm_window: int = 1,
         health: bool = False,
         health_flip_limit: int = 4,
+        channel_policy: bool = False,
     ) -> GuardedGate:
         """Build a gate from plain parameters (the ROS nodes use this). The defaults add nothing,
         so the result then behaves exactly like ``SafetyGate``."""
@@ -68,6 +74,7 @@ class GuardedGate:
                          if (confirm_required, confirm_window) != (1, 1) else None),
             monitor=(HealthMonitor(HealthConfig(max_flips_in_window=health_flip_limit))
                      if health else None),
+            channel_gate=PolicyGate(config) if channel_policy else None,
         )
 
     def reset(self) -> None:
@@ -75,14 +82,26 @@ class GuardedGate:
         if self.monitor is not None:
             self.monitor.reset()
 
-    def evaluate(self, prediction: Prediction, context: RobotContext) -> SafetyResult:
+    def evaluate(
+        self,
+        prediction: Prediction,
+        context: RobotContext,
+        sources: Iterable[str] | None = None,
+    ) -> SafetyResult:
         faults = self.monitor.observe(prediction, context.now) if self.monitor else ()
-        result = self.gate.evaluate(prediction, context)
+        source_names = tuple(sources) if sources is not None else None
+
+        def evaluate_with_sources(item: Prediction) -> SafetyResult:
+            if self.channel_gate is not None and source_names is not None:
+                return self.channel_gate.evaluate(item, context, source_names)
+            return self.gate.evaluate(item, context)
+
+        result = evaluate_with_sources(prediction)
         if self.calibrator is not None and result.output_command != Command.STOP:
             calibrated = replace(
                 prediction, probabilities=self.calibrator.apply(prediction.probabilities)
             )
-            candidate = self.gate.evaluate(calibrated, context)
+            candidate = evaluate_with_sources(calibrated)
             # Sharpening the distribution must never upgrade a restricted command.
             if candidate.decision == Decision.SAFE_STOP or candidate.speed_scale < result.speed_scale:
                 result = candidate

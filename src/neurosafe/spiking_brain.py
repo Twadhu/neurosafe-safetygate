@@ -285,23 +285,67 @@ class StreamingBrain:
     SafetyGate and restarts, otherwise ``None`` (the chair keeps holding).
     """
 
-    def __init__(self, channels: Sequence[str], config: BrainConfig | None = None, *,
-                 seed: int = 0, learner: ChannelReliability | None = None) -> None:
+    def __init__(
+        self,
+        channels: Sequence[str],
+        config: BrainConfig | None = None,
+        *,
+        seed: int = 0,
+        learner: ChannelReliability | None = None,
+        max_evidence_age_s: float = 1.5,
+        max_frames: int = 32,
+    ) -> None:
+        if not isfinite(max_evidence_age_s) or max_evidence_age_s <= 0:
+            raise ValueError("max_evidence_age_s must be finite and positive")
+        if isinstance(max_frames, bool) or not isinstance(max_frames, int) or max_frames < 1:
+            raise ValueError("max_frames must be a positive integer")
+        self.max_evidence_age_s = max_evidence_age_s
+        self.max_frames = max_frames
+        self._times: list[float] = []
+        self._last_observed_at = float("-inf")
         self.channels = tuple(channels)
         self.circuit = SpikingDecisionCircuit(config, seed=seed)
         self.learner = learner or ChannelReliability(self.channels)
         self._readings: list[np.ndarray] = []
         self._active: list[np.ndarray] = []
         self.last_result: CircuitResult | None = None
+        self.last_sources: frozenset[str] = frozenset()  # channels heard in the last decision
+        self.last_agreeing_sources: frozenset[str] = frozenset()
         self._rounds = 0
 
     def reset(self) -> None:
         self._readings.clear()
         self._active.clear()
+        self._times.clear()
+
+    def _evict(self, now: float) -> None:
+        """Forget expired frames and keep the evidence buffer bounded."""
+
+        while self._times and (
+            now - self._times[0] > self.max_evidence_age_s
+            or len(self._times) >= self.max_frames
+        ):
+            for buffer in (self._readings, self._active, self._times):
+                del buffer[0]
 
     def push(
-        self, readings: dict[str, dict[Command, float]], now: float
+        self,
+        readings: dict[str, dict[Command, float]],
+        now: float,
+        observed_at: float | None = None,
     ) -> Prediction | None:
+        """Add only a fresh, strictly newer frame containing at least one valid channel."""
+
+        stamp = now if observed_at is None else observed_at
+        if not isfinite(now) or not isfinite(stamp):
+            raise ValueError("now and observed_at must be finite")
+        self._evict(now)
+        if stamp > now + 0.05 or now - stamp > self.max_evidence_age_s:
+            self.reset()
+            return None
+        if stamp <= self._last_observed_at:
+            self.reset()
+            return None
         commands = self.circuit.commands
         frame = np.zeros((len(self.channels), len(commands)))
         present = np.zeros(len(self.channels), bool)
@@ -314,8 +358,15 @@ class StreamingBrain:
                 continue  # a bad reading is treated as an absent channel, never as evidence
             frame[index] = values
             present[index] = True
+        if not np.any(present):
+            # Consume the newer frame stamp but discard all buffered evidence.
+            self._last_observed_at = stamp
+            self.reset()
+            return None  # an empty or wholly invalid frame is never evidence
         self._readings.append(frame)
         self._active.append(present)
+        self._times.append(min(stamp, now))
+        self._last_observed_at = stamp
         stacked = np.stack(self._readings)[None]
         mask = np.any(np.stack(self._active), axis=0)[None]
         self._rounds += 1
@@ -324,10 +375,25 @@ class StreamingBrain:
         self.last_result = result
         if result.decision[0] < 0:
             return None
+        self.last_sources = frozenset(
+            name for name, heard in zip(self.channels, mask[0], strict=True) if heard
+        )
+        # Only channels whose own mean vote favours the selected command may relax its
+        # confidence threshold. Merely being present is not evidence of agreement.
+        active_windows = np.stack(self._active)
+        selected = int(result.decision[0])
+        agreeing = set()
+        for index, name in enumerate(self.channels):
+            present = active_windows[:, index]
+            if present.any():
+                channel_mean = stacked[0, present, index, :].mean(axis=0)
+                if int(channel_mean.argmax()) == selected:
+                    agreeing.add(name)
+        self.last_agreeing_sources = frozenset(agreeing)
         self.reset()
-        chosen = result.commands[int(result.decision[0])]
+        chosen = result.commands[selected]
         confidence = float(result.confidence[0])
         rest = (1.0 - confidence) / (len(commands) - 1)
         probabilities = {command: rest for command in commands}
         probabilities[chosen] = confidence
-        return Prediction(chosen, probabilities, now)
+        return Prediction(chosen, probabilities, min(stamp, now))

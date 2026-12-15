@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 import csv
+from collections.abc import Sequence
 from dataclasses import dataclass
 from math import atan2, ceil, cos, hypot, isfinite, sin, sqrt
 from pathlib import Path
 from random import Random
 from typing import ClassVar
 
-from .embodied.world import Pose
-from .models import Command, Prediction
+from .embodied.world import Pose, Twist, wrap
+from .models import Command, Decision, Prediction, SafetyResult
 from .robot_simulator import CircleObstacle
 
 
@@ -161,18 +162,24 @@ def project_lidar_obstacles(
     sensor_offset_m: float = 0.28,
     maximum_distance_m: float = 3.0,
     obstacle_radius_m: float = 0.12,
+    sensor_yaw_rad: float = 0.0,
 ) -> tuple[CircleObstacle, ...]:
-    """Project every valid near-field beam into world-frame obstacle points."""
+    """Project every valid near-field beam into world-frame obstacle points.
 
-    settings = (sensor_offset_m, maximum_distance_m, obstacle_radius_m)
+    ``sensor_yaw_rad`` is the direction the sensor faces relative to the robot (0 front, pi for
+    a rear sensor); ``sensor_offset_m`` is its distance from the robot origin along that direction.
+    """
+
+    settings = (sensor_offset_m, maximum_distance_m, obstacle_radius_m, sensor_yaw_rad)
     pose_values = (pose.x, pose.y, pose.heading)
     if not all(isfinite(value) for value in (*settings, *pose_values)):
         raise ValueError("LiDAR projection settings and robot pose must be finite")
     if sensor_offset_m < 0 or maximum_distance_m <= 0 or obstacle_radius_m <= 0:
         raise ValueError("LiDAR projection distances and radius must be positive")
 
-    sensor_x = pose.x + sensor_offset_m * cos(pose.heading)
-    sensor_y = pose.y + sensor_offset_m * sin(pose.heading)
+    facing = pose.heading + sensor_yaw_rad
+    sensor_x = pose.x + sensor_offset_m * cos(facing)
+    sensor_y = pose.y + sensor_offset_m * sin(facing)
     obstacles: dict[tuple[int, int], CircleObstacle] = {}
 
     for index, distance in enumerate(frame.ranges):
@@ -181,7 +188,7 @@ def project_lidar_obstacles(
         if distance >= min(frame.range_max, maximum_distance_m):
             continue
 
-        angle = pose.heading + frame.angle_min + index * frame.angle_increment
+        angle = facing + frame.angle_min + index * frame.angle_increment
         x = sensor_x + distance * cos(angle)
         y = sensor_y + distance * sin(angle)
         # Five-centimetre spatial bins reduce duplicate returns without sparse sampling.
@@ -193,6 +200,77 @@ def project_lidar_obstacles(
         )
 
     return tuple(obstacles[key] for key in sorted(obstacles))
+
+
+def merge_obstacles(*groups: tuple[CircleObstacle, ...]) -> tuple[CircleObstacle, ...]:
+    """Union of obstacle sets from several sensors, de-duplicated on the same 5 cm grid."""
+
+    merged: dict[tuple[int, int], CircleObstacle] = {}
+    for group in groups:
+        for item in group:
+            key = (round(item.x * 20), round(item.y * 20))
+            current = merged.get(key)
+            if current is None or item.radius > current.radius:
+                merged[key] = item
+    return tuple(merged[key] for key in sorted(merged))
+
+
+def parse_intent_script(text: str) -> list[tuple[float, float, Command]]:
+    """``"0-8:FORWARD,8-12:BACK"`` -> ``[(0, 8, FORWARD), (8, 12, BACK)]`` (seconds from start).
+
+    Spans must be finite, ordered and non-overlapping. This drives the simulated channel hub.
+    """
+
+    script: list[tuple[float, float, Command]] = []
+    for part in (item.strip() for item in text.split(",")):
+        if not part:
+            continue
+        span, separator, name = part.partition(":")
+        start_text, dash, end_text = span.partition("-")
+        if not separator or not dash:
+            raise ValueError(f"intent span must look like 'start-end:COMMAND', got {part!r}")
+        try:
+            start, end, command = float(start_text), float(end_text), Command(name.strip().upper())
+        except ValueError as exc:
+            raise ValueError(f"bad intent span {part!r}: {exc}") from exc
+        if not (isfinite(start) and isfinite(end) and 0 <= start < end):
+            raise ValueError(f"intent span {part!r} needs finite 0 <= start < end")
+        if script and start < script[-1][1]:
+            raise ValueError(f"intent span {part!r} overlaps the previous one")
+        script.append((start, end, command))
+    return script
+
+
+def controller_speed_scale(result: SafetyResult, restricted_speed_scale: float) -> float:
+    """Speed fraction handed to the motor controller for a gated command.
+
+    The gate caps BACK at ``reverse_speed_scale`` of the normal speed, but the controller's own
+    reverse speed is already that slow, so applying the cap a second time would crawl. For BACK the
+    controller therefore gets 1.0 when the gate executes and the restricted scale when it
+    restricts; every other command keeps the gate's scale.
+    """
+
+    if result.output_command != Command.BACK:
+        return result.speed_scale
+    if result.speed_scale <= 0 or result.decision == Decision.SAFE_STOP:
+        return 0.0
+    return 1.0 if result.decision == Decision.EXECUTE else min(1.0, restricted_speed_scale)
+
+
+def body_velocity_from_poses(before: Pose, after: Pose, dt: float) -> Twist | None:
+    """Body-frame forward speed and turn rate between two odometry poses ``dt`` seconds apart.
+
+    Returns None when ``dt`` is outside a sane control-tick range (0.02 s to 0.5 s) or any value
+    is not finite, so a stalled or corrupt odometry stream is never turned into a measurement.
+    """
+
+    values = (before.x, before.y, before.heading, after.x, after.y, after.heading, dt)
+    if not all(isfinite(v) for v in values) or not 0.02 <= dt <= 0.5:
+        return None
+    forward = (
+        (after.x - before.x) * cos(before.heading) + (after.y - before.y) * sin(before.heading)
+    ) / dt
+    return Twist(forward, wrap(after.heading - before.heading) / dt)
 
 
 def parse_eeg_prediction_payload(
@@ -230,6 +308,65 @@ def parse_eeg_prediction_payload(
     if command != max(probabilities, key=probabilities.get):
         raise ValueError("EEG command does not match the highest class probability")
     return prediction
+
+
+CHANNEL_MAX_AGE_S = 1.0  # reject delayed multichannel messages before they become evidence
+
+
+def parse_channel_readings(
+    payload: object,
+    *,
+    now: float,
+    future_tolerance_s: float = 0.05,
+    max_age_s: float = CHANNEL_MAX_AGE_S,
+) -> tuple[dict[str, dict[Command, float]], tuple[str, ...], float]:
+    """Validate one multichannel message: ``{"created_at": t, "channels": {name: {cmd: p}}}``.
+
+    A malformed *message* (not an object, no usable timestamp, a timestamp in the future or older
+    than ``max_age_s``) raises ``TypeError`` or ``ValueError``. A malformed *channel* is dropped and named in the second result, so one
+    broken microphone cannot silence a healthy EEG channel (each channel must work alone). Returns
+    the readings of the valid channels, the rejected channel names and the message timestamp.
+    """
+
+    from .channels import CHANNELS
+
+    if not isinstance(payload, dict):
+        raise TypeError("channel message must be a JSON object")
+    if not isfinite(now) or not isfinite(future_tolerance_s) or future_tolerance_s < 0:
+        raise ValueError("validation clock and tolerance must be finite")
+    if not isfinite(max_age_s) or max_age_s <= 0:
+        raise ValueError("max_age_s must be finite and positive")
+    try:
+        created_at = float(payload["created_at"])
+        raw_channels = payload["channels"]
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("channel message needs created_at and channels") from exc
+    if not isfinite(created_at) or created_at > now + future_tolerance_s:
+        raise ValueError("channel message timestamp is invalid or in the future")
+    if now - created_at > max_age_s:
+        raise ValueError(f"channel message is stale ({now - created_at:.2f} s old)")
+    if not isinstance(raw_channels, dict):
+        raise TypeError("channels must be a JSON object")
+    readings: dict[str, dict[Command, float]] = {}
+    rejected: list[str] = []
+    for name, raw in raw_channels.items():
+        try:
+            if name not in CHANNELS:
+                raise ValueError("unknown channel")
+            if not isinstance(raw, dict) or not raw:
+                raise ValueError("empty reading")
+            if any(isinstance(v, bool) for v in raw.values()):
+                raise ValueError("boolean probability")
+            values = {Command(key): float(v) for key, v in raw.items()}
+            if not all(isfinite(v) and 0.0 <= v <= 1.0 for v in values.values()):
+                raise ValueError("probability outside [0, 1]")
+            if abs(sum(values.values()) - 1.0) > 0.02:
+                raise ValueError("probabilities do not sum to 1")
+        except (TypeError, ValueError, OverflowError):
+            rejected.append(str(name))
+            continue
+        readings[name] = values
+    return readings, tuple(rejected), created_at
 
 
 def command_to_velocity(
@@ -418,3 +555,44 @@ class GuidedReplay:
     def next_row(self, need: str) -> dict[str, str]:
         pool = self.pools[need if need in ("LEFT", "RIGHT") else "REST"]
         return self._random.choice(pool)
+
+
+def steering_intent(
+    pose: Pose,
+    route: Sequence[tuple[float, float]],
+    goal: tuple[float, float],
+    straight_tolerance_rad: float = 0.2,
+) -> Command:
+    """What a simulated operator would ask for to follow the planned route.
+
+    FORWARD when the next waypoint (else the goal) is within ``straight_tolerance_rad`` of the
+    heading, otherwise LEFT or RIGHT toward it. ``RecordedIntent.need`` can only say LEFT or
+    RIGHT, which leaves a chair that is already pointing the right way hunting left and right.
+    """
+
+    if not isfinite(straight_tolerance_rad) or straight_tolerance_rad < 0:
+        raise ValueError("straight_tolerance_rad must be finite and non-negative")
+    target = route[0] if route else goal
+    angle = wrap(atan2(target[1] - pose.y, target[0] - pose.x) - pose.heading)
+    if abs(angle) <= straight_tolerance_rad:
+        return Command.FORWARD
+    return Command.LEFT if angle > 0 else Command.RIGHT
+
+
+
+def fresh_value(
+    value: float | None, received_at: float | None, now: float, max_age_s: float
+) -> float | None:
+    """Return a sensor value only while its monotonic-clock timestamp is fresh.
+
+    A stalled, missing or future-dated rear lidar reading is unknown, never clear.
+    """
+
+    if value is None or received_at is None or not isfinite(value):
+        return None
+    if not isfinite(now) or not isfinite(received_at) or not isfinite(max_age_s):
+        return None
+    if max_age_s < 0:
+        return None
+    age = now - received_at
+    return value if 0.0 <= age <= max_age_s else None
