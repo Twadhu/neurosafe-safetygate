@@ -385,6 +385,31 @@ def test_streaming_brain_reports_which_channels_it_heard():
             break
     assert decision is not None and decision.command == Command.FORWARD
     assert brain.last_sources == frozenset({EEG, VOICE})
+    assert brain.last_agreeing_sources == frozenset({EEG, VOICE})
+
+
+def test_streaming_brain_does_not_count_a_disagreeing_channel_as_agreement():
+    from neurosafe.fusion_study import COMMANDS
+    from neurosafe.spiking_brain import BrainConfig
+
+    brain = StreamingBrain(
+        (EEG, VOICE),
+        config=BrainConfig(decision_rate_hz=1.0, decision_margin_hz=0.0),
+        seed=4,
+    )
+    def strong(command):
+        return {c: (0.96 if c == command else 0.01) for c in COMMANDS}
+
+    decision = None
+    for _ in range(5):
+        decision = brain.push(
+            {EEG: strong(Command.FORWARD), VOICE: strong(Command.BACK)}, NOW
+        )
+        if decision is not None:
+            break
+    assert decision is not None
+    assert brain.last_sources == frozenset({EEG, VOICE})
+    assert len(brain.last_agreeing_sources) <= 1
 
 
 # ---- steering_intent -------------------------------------------------------------------------

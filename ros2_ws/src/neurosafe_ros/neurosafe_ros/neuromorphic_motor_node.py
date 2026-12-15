@@ -119,6 +119,7 @@ class NeuromorphicMotorNode(Node):
         self.brain: StreamingBrain | None = None
         self.fusion_channels: tuple[str, ...] = ()
         self.latest_sources: tuple[str, ...] = ()
+        self.latest_heard_sources: tuple[str, ...] = ()
         self.rejected_channels: tuple[str, ...] = ()
         if self.fusion:
             names = tuple(
@@ -336,7 +337,8 @@ class NeuromorphicMotorNode(Node):
         prediction = self.brain.push(usable, time.time())
         if prediction is None:
             return  # the circuit has not decided: the chair holds its last gated intent only
-        self.latest_sources = tuple(sorted(self.brain.last_sources))
+        self.latest_sources = tuple(sorted(self.brain.last_agreeing_sources))
+        self.latest_heard_sources = tuple(sorted(self.brain.last_sources))
         self.apply_prediction(prediction, self.latest_sources)
 
     def on_emergency(self, message: Bool) -> None:
@@ -630,6 +632,8 @@ class NeuromorphicMotorNode(Node):
         payload: dict[str, object] = {
             "channels": list(self.fusion_channels),
             "sources_of_last_decision": list(self.latest_sources),
+            "sources_agreeing": list(self.latest_sources),
+            "sources_heard": list(self.latest_heard_sources),
             "rejected_channels": list(self.rejected_channels),
         }
         if result is not None:

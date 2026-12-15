@@ -294,6 +294,7 @@ class StreamingBrain:
         self._active: list[np.ndarray] = []
         self.last_result: CircuitResult | None = None
         self.last_sources: frozenset[str] = frozenset()  # channels heard in the last decision
+        self.last_agreeing_sources: frozenset[str] = frozenset()
         self._rounds = 0
 
     def reset(self) -> None:
@@ -328,8 +329,20 @@ class StreamingBrain:
         self.last_sources = frozenset(
             name for name, heard in zip(self.channels, mask[0], strict=True) if heard
         )
+        # Only channels whose own mean vote favours the selected command may relax its
+        # confidence threshold. Merely being present is not evidence of agreement.
+        active_windows = np.stack(self._active)
+        selected = int(result.decision[0])
+        agreeing = set()
+        for index, name in enumerate(self.channels):
+            present = active_windows[:, index]
+            if present.any():
+                channel_mean = stacked[0, present, index, :].mean(axis=0)
+                if int(channel_mean.argmax()) == selected:
+                    agreeing.add(name)
+        self.last_agreeing_sources = frozenset(agreeing)
         self.reset()
-        chosen = result.commands[int(result.decision[0])]
+        chosen = result.commands[selected]
         confidence = float(result.confidence[0])
         rest = (1.0 - confidence) / (len(commands) - 1)
         probabilities = {command: rest for command in commands}
