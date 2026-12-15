@@ -335,6 +335,8 @@ class NeuromorphicMotorNode(Node):
         self.latest_gate_result = None
         self.latest_sources = ()
         self.latest_heard_sources = ()
+        if self.brain is not None:
+            self.brain.reset()
         self.publish_stop(reason)
 
     def on_channel_readings(self, message: String) -> None:
