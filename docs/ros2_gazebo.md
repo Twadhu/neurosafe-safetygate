@@ -338,6 +338,113 @@ Use `gate_confirm_required` / `gate_confirm_window` only on a live stream of ove
 For the guided replay (independent recorded rows) raise `gate_health_flip_limit`, or the flapping
 check keeps the chair stopped.
 
+## 6d. Integrated EEG / voice / silent-speech simulation
+
+`integrated_simulation.launch.py` replaces the recorded replay with three deterministic simulated
+intent publishers and connects them through `FusionRuntime` and `StreamingBrain`:
+
+```bash
+ros2 launch neurosafe_ros integrated_simulation.launch.py \
+  profile:=wheelchair scenario:=agreement seed:=42
+```
+
+The motor node receives `/neurosafe/fused_prediction` with `use_policy_gate:=true`. `PolicyGate`
+changes only source-dependent confidence thresholds. Obstacles, stale data, communication loss,
+emergency stop and the independent motion-level gate keep their existing authority. This launch
+never starts a physical input adapter.
+
+Fusion channel callbacks only buffer evidence. A `batch_window_seconds` timer (default 0.05 s)
+advances the brain once with an atomic snapshot of all fresh channels, so a motor control tick
+between two simultaneous channel callbacks cannot see a first-channel motion decision. If a
+conflicting channel arrives in a later batch after motion was published, fusion emits a fresh
+`STOP` with `status=conflict_revocation` and `revokes_decision_id`; it never leaves the earlier
+motion command unrevoked.
+
+Each input publishes the common `neurosafe.intent-channel` JSON schema on:
+
+| Topic | Optional real adapter |
+| --- | --- |
+| `/neurosafe/channels/eeg` | `live_eeg_input` using LSL |
+| `/neurosafe/channels/voice` | `voice_input` using local Vosk + sounddevice |
+| `/neurosafe/channels/silent_speech` | `silent_speech_input` using serial EMG |
+
+Real acquisition is explicit and separate from the integrated simulation launch. Examples:
+
+```bash
+ros2 run neurosafe_ros voice_input --ros-args \
+  -p mode:=real -p model_path:=/absolute/path/to/local/vosk/model
+
+ros2 run neurosafe_ros silent_speech_input --ros-args \
+  -p mode:=real -p real_hardware_enabled:=true \
+  -p serial_port:=/dev/ttyUSB0 -p calibration_path:=/absolute/path/emg_calibration.json
+
+ros2 run neurosafe_ros live_eeg_input --ros-args \
+  -p source_mode:=real -p real_eeg_opt_in:=true \
+  -p decoder_joblib:=/absolute/path/trusted_fitted_decoder.joblib \
+  -p calibration_path:=/absolute/path/eeg_calibration
+```
+
+Live EEG cannot emit movement before the REST and movement calibration states complete. External
+calibration cues use `/neurosafe/live_eeg/calibration_condition` with `REST`, `LEFT` or `RIGHT`.
+Only load trusted model/calibration artifacts. These commands configure adapters; they are not
+evidence that a microphone, electrode, headset or decoder was validated.
+
+The `BACK` intent currently produces a safe stop. It must not fall through to autonomous forward
+motion; reverse requires a rear-aware controller and rear sensor coverage.
+
+### Reviewed, persistent learning
+
+Pass separate checkpoint directories to retain channel trust and motor learning independently:
+
+```bash
+ros2 launch neurosafe_ros integrated_simulation.launch.py \
+  channel_learning_checkpoint_path:=/absolute/path/channel-memory \
+  learning_checkpoint_path:=/absolute/path/motor-memory
+```
+
+Both nodes restore only the latest accepted, checksum-validated snapshot. Missing or invalid files
+produce a nominal cold start. There is no unreviewed periodic checkpoint save in this mode.
+
+Every learnable fused brain decision includes a positive `decision_id` (a safety revocation
+instead refers to the earlier `revokes_decision_id`). An external reviewer can confirm (+1) or
+undo (-1) that decision once by publishing a `std_msgs/String` JSON payload to
+`/neurosafe/learning/channel_feedback`:
+
+```json
+{"reviewed": true, "decision_id": 1, "reward": 1.0}
+```
+
+The runtime rejects an old ID, a duplicate ID, malformed rewards and feedback without a decision.
+At least two active channels are required for a comparative trust update. Only bounded channel
+gains change; fusion admission limits and both safety gates do not.
+
+After the mission evaluator has reviewed the actual trace, publish this `std_msgs/String` JSON
+payload to `/neurosafe/learning/mission_outcome`:
+
+```json
+{
+  "reviewed": true,
+  "completed": true,
+  "collisions": 0,
+  "margin_violations": 0,
+  "safety_violations": 0,
+  "samples": 100
+}
+```
+
+Both checkpoint-enabled nodes validate the same contract and independently save their allow-listed
+state. An incomplete mission, any violation, too few samples, or `reviewed != true` cannot rotate
+the checkpoints. Publish `std_msgs/Bool` `data: true` to `/neurosafe/learning/rollback` to restore
+the previous accepted revision; if none is trustworthy, both nodes reset to nominal learning
+state. Any rejected or I/O-failed rollback also emits and latches a safe stop: the motor node
+clears the current intent and rejects new predictions until a successful rollback or restart.
+Nominal runtime reset is performed before best-effort checkpoint-file cleanup, so an `unlink`
+failure cannot leave rejected gains active. The `reviewed` fields are strict transport
+requirements, not a substitute for a real review or an independent safety evaluator.
+
+Learning status, revision outcomes, channel gains and channel update counts appear on
+`/neurosafe/fusion_status`; motor learning status appears on `/neurosafe/status`.
+
 ## 7. Scientific and safety boundary
 
 - PhysioNet cue labels are annotations from a visually cued motor-imagery task. They are not

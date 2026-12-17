@@ -59,6 +59,11 @@ multisensory neurons); conflicting channels hold in most runs and never pick a t
 
 ## 3. Results (`python -m neurosafe.fusion_study`)
 
+These archived batch-study numbers predate the deterministic stream-level conflict guard and STOP
+override. They describe the earlier circuit configuration, not the current live-stream safety
+semantics; rerun the study before using the table for a new performance comparison. Strongly
+conflicting current stream inputs hold instead of selecting a random crossed winner.
+
 Operating points chosen on 10 validation people (loosest setting with at most 10% false motion
 on rest trials), reported on 10 other people, 900 trials per imagery mode. "Correct" and "wrong"
 are shares of motion trials; "false motion" is the share of rest trials that moved. `rule` is
@@ -136,10 +141,17 @@ Verification: the table values for `eeg+voice` above must appear in `/tmp/fusion
 
 ## 6. Limits and next steps
 
-* Voice and silent speech are simulated; a real recogniser's errors are less tidy (accents,
-  correlated noise). Treat the sensitivity of the fusion to those assumptions as the open
-  question, and replace the simulated channels with real recordings when hardware exists.
+* The benchmark numbers above still come from simulated voice and silent-speech error models.
+  Optional local Vosk and serial-EMG adapters now exist, but their hardware accuracy, correlated
+  noise, accents and contact conditions have not been measured. The adapters do not retroactively
+  turn these simulated results into hardware evidence.
 * The EEG decoders are per-person cross-validated on 10 sources each, not a deployed system.
-* Not yet wired into ROS / Gazebo: the live loop still needs a rear lidar for reversing, a node
-  that feeds `StreamingBrain` and `PolicyGate`, and the terrain work (slip, mud, bump, hole,
-  water). Research prototype; not safety-certified and not tested on people.
+  A separate live LSL adapter enforces calibration and quality checks; it does not establish
+  headset compatibility or online decoding accuracy.
+* `FusionRuntime`, the ROS `intent_fusion` node and the motor node's optional `PolicyGate` path now
+  connect `StreamingBrain` to the existing embodied controller. The integrated Gazebo launch uses
+  simulated intent sources by default and retains the independent motion SafetyGate.
+* Reverse remains unavailable: the current six-skill motor controller is forward-only and `BACK`
+  fails closed. Safe reverse needs a rear-aware controller and rear sensing. Terrain work (slip,
+  mud, bump, hole, water) and physical validation remain open. This is a research prototype, not a
+  safety-certified system, and no person or physical input device was tested in this integration.

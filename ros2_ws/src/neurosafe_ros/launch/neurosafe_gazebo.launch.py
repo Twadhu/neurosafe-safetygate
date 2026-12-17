@@ -1,5 +1,6 @@
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, TimerAction
+from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
@@ -9,7 +10,10 @@ from launch_ros.substitutions import FindPackageShare
 
 def generate_launch_description():
     package_share = FindPackageShare("neurosafe_ros")
-    world = PathJoinSubstitution([package_share, "worlds", "neurosafe_world.sdf"])
+    world = PathJoinSubstitution(
+        [package_share, "worlds", LaunchConfiguration("world_file")]
+    )
+    start_gazebo = LaunchConfiguration("start_gazebo")
     predictions_csv = LaunchConfiguration("predictions_csv")
     held_out_subject = LaunchConfiguration("held_out_subject")
     config_path = LaunchConfiguration("config_path")
@@ -34,7 +38,8 @@ def generate_launch_description():
         PythonLaunchDescriptionSource(
             PathJoinSubstitution([FindPackageShare("ros_gz_sim"), "launch", "gz_sim.launch.py"])
         ),
-        launch_arguments={"gz_args": ["-r -v 3 ", world]}.items(),
+        launch_arguments={"gz_args": ["-r -v 3 \"", world, "\""]}.items(),
+        condition=IfCondition(start_gazebo),
     )
     bridge = Node(
         package="ros_gz_bridge",
@@ -42,6 +47,7 @@ def generate_launch_description():
         arguments=[
             "/cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist",
             "/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan",
+            "/scan_rear@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan",
             "/odom@nav_msgs/msg/Odometry[gz.msgs.Odometry",
         ],
         output="screen",
@@ -98,6 +104,8 @@ def generate_launch_description():
 
     return LaunchDescription(
         [
+            DeclareLaunchArgument("world_file", default_value="neurosafe_world.sdf"),
+            DeclareLaunchArgument("start_gazebo", default_value="true"),
             DeclareLaunchArgument("predictions_csv"),
             DeclareLaunchArgument("held_out_subject", default_value="1"),
             DeclareLaunchArgument("config_path", default_value="config/default.json"),

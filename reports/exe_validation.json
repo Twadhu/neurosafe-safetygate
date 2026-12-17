@@ -1,0 +1,17 @@
+{
+  "executable": "C:\\Users\\My PC\\OneDrive\\Documents\\kimi\\tasks\\2026-12-17\\17-14-22-ef64092c\\repo\\packaging\\dist\\NeuroSafe Studio.exe",
+  "executable_bytes": 38301323,
+  "simulation_only": true,
+  "launcher_pid": 1964,
+  "owned_pids": [
+    1964,
+    10568
+  ],
+  "window_title": "NeuroSafe Studio — المحاكاة الآمنة",
+  "window_observed": true,
+  "running_before_stop": true,
+  "success": true,
+  "returncode_after_owned_stop": 1,
+  "remaining_owned_pids": [],
+  "cleanup_complete": true
+}

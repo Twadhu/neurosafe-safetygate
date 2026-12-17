@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Add the integrated timestamped EEG / local-voice / silent-speech path: common channel messages,
+  ROS 2 fusion, `StreamingBrain`, `PolicyGate`, the neuromorphic motor controller and a simulated
+  Gazebo launch. Optional live adapters use Vosk, serial EMG and LSL with explicit opt-in,
+  calibration, signal quality and fail-closed defaults; no hardware validation is claimed.
+- Add deterministic three-channel 2-D missions and paired learning ablations with per-tick safety
+  evidence. Conflicting motion and strong STOP inputs are deterministic, and unsupported `BACK`
+  fails closed instead of falling through to forward motion.
+- Add bounded, reviewed learning memory for channel trust, motor skills and body/context models.
+  Checksummed atomic checkpoints retain one previous revision for rollback, reject unsafe or
+  unreviewed mission outcomes, and never persist raw signals or safety-gate limits.
+
 - Fix the ROS 2 Jazzy telemetry bridge exception import, add responsive live cockpit cards and
   full-width 3D scene, distinguish measured velocity from commanded velocity, and update
   dashboard dependencies and Streamlit width APIs.

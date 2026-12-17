@@ -9,6 +9,26 @@ sensor updates, and emergency-stop events.
 The term *neuromorphic* describes the software's event-driven spiking control model. The current
 prototype runs on a conventional processor; it does not require or claim neuromorphic hardware.
 
+## NeuroSafe Studio on Windows 11
+
+The bilingual **NeuroSafe Studio** desktop app starts the real ROS 2 / Gazebo simulation inside
+Ubuntu 24.04 WSL, displays actual sensor and node telemetry, provides pause/resume/reset and a
+latched emergency-stop request, opens the Live Demonstration, and runs ten-seed `integrated-sim`
+experiments with JSON/CSV exports. It supports only the checked-in robot/wheelchair simulation
+profiles and basic/terrain worlds; it never opens a physical device.
+
+After ROS 2 Jazzy, Gazebo Harmonic and `colcon` are installed in WSL, run from the repository root:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install_neurosafe_studio.ps1 -RunTests -BuildExe
+```
+
+The installer creates per-user Desktop and Start Menu shortcuts and
+`packaging/dist/NeuroSafe Studio.exe`. Internet access is needed only to download missing Python
+packages during installation; ordinary launches are offline. ROS and Gazebo remain in WSL and are
+not embedded in the executable. See the [NeuroSafe Studio guide](docs/neurosafe_studio.md) and the
+[measured execution report](reports/neurosafe_studio_execution_ar.md).
+
 ## Run the embodied simulator
 
 From the repository root, using Python 3.10 or later:
@@ -23,6 +43,58 @@ You can also step one update at a time. Try blocking the direct route, changing 
 disconnecting the pose and range sensors. The map shows the route and travelled path. The
 decision panel shows the gate's response, candidate scores, observed and predicted motion,
 and a downloadable step log.
+
+## Integrated three-channel simulation
+
+The integrated research path accepts timestamped, quality-scored `ChannelReading` messages from
+EEG, voice and silent-speech channels. `StreamingBrain` fuses their five-command probability
+vectors, `PolicyGate` applies source-dependent confidence policy without changing any physical
+safety check, and the existing motion-level SafetyGate remains independent. Real acquisition is
+opt-in; the default integrated Gazebo launch uses deterministic simulated channels only:
+
+```bash
+ros2 launch neurosafe_ros integrated_simulation.launch.py \
+  profile:=wheelchair scenario:=agreement seed:=42
+```
+
+The launch starts `simulated_intent_sources`, `intent_fusion` and `neuromorphic_motor`; it does not
+open a microphone, serial EMG port, LSL stream or physical actuator. Optional local adapters are
+available through `voice_input` (Vosk), `silent_speech_input` (serial EMG with personal calibration),
+and `live_eeg_input` (LSL with compulsory REST/movement calibration and an explicit fitted decoder).
+ROS fusion batches fresh channels before each brain decision and revokes any earlier motion with
+an explicit STOP if a later batch reveals a conflict. Install adapter extras separately with
+`.[voice]`, `.[silent-speech]` or `.[live-eeg]`. No hardware compatibility, online accuracy or
+physical-robot safety is claimed by the software-only tests.
+
+Learning checkpoints contain bounded channel gains, motor-skill weights and body/context gains,
+never SafetyGate thresholds or raw EEG/audio. Only an explicitly accepted, completed mission with
+zero collisions, margin violations and safety violations can commit a checkpoint; a previous
+accepted revision is retained for rollback. Channel and motor memory use separate directories:
+
+```bash
+ros2 launch neurosafe_ros integrated_simulation.launch.py \
+  profile:=wheelchair scenario:=agreement seed:=42 \
+  channel_learning_checkpoint_path:=/absolute/path/channel-memory \
+  learning_checkpoint_path:=/absolute/path/motor-memory
+```
+
+Reviewed confirm/undo feedback updates channel trust once per `decision_id`. A separately reviewed
+mission outcome commits both memories, and `/neurosafe/learning/rollback` restores the previous
+accepted revision or a nominal cold start. A rejected or I/O-failed rollback latches SAFE_STOP and
+clears motor intent rather than leaving rejected learning active. See `docs/ros2_gazebo.md` for
+the exact JSON messages; the transport's `reviewed` flag does not replace the external review itself.
+
+The same integrated path can be run without ROS or Gazebo. This writes all per-tick evidence and
+mission safety metrics, including clearance, collisions and learning updates:
+
+```bash
+python -m neurosafe.cli integrated-sim \
+  --scenario agreement --scenario conflict --scenario emergency \
+  --seed 42 --output artifacts/integrated_simulation.json
+```
+
+`BACK` currently fails closed because the six-skill motor controller is forward-only and safe
+reverse requires rear-aware sensing and control.
 
 ## Safety Intelligence Lab
 

@@ -707,6 +707,18 @@ class MotorController:
             return self._remember(
                 observation, replace(standby, reason="external intent requested REST / HOLD")
             )
+        if intent == Command.BACK:
+            # The current body model and six-skill selector are forward-only.  Never let an
+            # unimplemented reverse request fall through to autonomous forward motion.
+            self.network.reset()
+            return self._remember(
+                observation,
+                replace(
+                    standby,
+                    decision=Decision.SAFE_STOP,
+                    reason="reverse intent requires a rear-aware reverse controller",
+                ),
+            )
         if self._prior is not None and observation.timestamp > self._prior.timestamp:
             previous_observation = self._prior
             previous_action = self._last_action

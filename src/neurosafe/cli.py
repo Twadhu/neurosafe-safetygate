@@ -18,6 +18,13 @@ from .embodied.experiment import plasticity_ablation as run_plasticity_ablation
 from .embodied.world import SCENES
 from .hand_selection import run_bciciv2a_hand_selection
 from .hand_simulator import run_hand_demo
+from .integrated_simulation import SCENARIOS as INTEGRATED_SCENARIOS
+from .integrated_simulation import SOURCE_MODES as INTEGRATED_SOURCE_MODES
+from .integrated_simulation import (
+    IntegratedSimulationConfig,
+    run_integrated_mission,
+    run_paired_ablation,
+)
 from .milimbeeg_dataset import run_milimbeeg_hand_evaluation
 from .robot_simulator import run_robot_demo
 from .safety_gate import SafetyGate, SafetyGateConfig
@@ -76,6 +83,22 @@ def main() -> None:
         type=Path,
         default=Path("artifacts/embodied_plasticity_ablation.json"),
         help="Write the paired ablation report to this file",
+    )
+
+    integrated = subparsers.add_parser(
+        "integrated-sim",
+        help="Run three-channel spiking fusion through both gates and the 2-D motor world",
+    )
+    integrated.add_argument("--scenario", choices=INTEGRATED_SCENARIOS, action="append")
+    integrated.add_argument("--seed", type=int, action="append")
+    integrated.add_argument("--source", choices=INTEGRATED_SOURCE_MODES, default="scripted")
+    integrated.add_argument("--ablation", action="store_true", help="Pair fixed and bounded learning")
+    integrated.add_argument("--no-learning", action="store_true", help="Disable learning for one run")
+    integrated.add_argument(
+        "--output",
+        type=Path,
+        default=Path("artifacts/integrated_simulation.json"),
+        help="Write the complete audit report, including per-tick traces",
     )
 
     hand = subparsers.add_parser(
@@ -199,6 +222,38 @@ def main() -> None:
         args.output.write_text(output + "\n", encoding="utf-8")
         print(output)
         print(f"Plasticity ablation report: {args.output.resolve()}")
+    elif args.command == "integrated-sim":
+        seeds = tuple(args.seed or [42])
+        scenarios = tuple(args.scenario or ["agreement"])
+        if args.ablation:
+            result = run_paired_ablation(
+                seeds,
+                scenarios,
+                config=IntegratedSimulationConfig(source_mode=args.source),
+            )
+        else:
+            result = {
+                "source": "synthetic 2-D simulation",
+                "runs": [
+                    run_integrated_mission(
+                        seed,
+                        scenario,
+                        source=args.source,
+                        learning=not args.no_learning,
+                    )
+                    for scenario in scenarios
+                    for seed in seeds
+                ],
+            }
+        output = json.dumps(
+            result,
+            indent=2,
+            default=lambda item: item.to_dict() if hasattr(item, "to_dict") else str(item),
+        )
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(output + "\n", encoding="utf-8")
+        print(output)
+        print(f"Integrated simulation report: {args.output.resolve()}")
     elif args.command == "hand-demo":
         records = run_hand_demo(args.output)
         print(json.dumps([record.__dict__ for record in records], indent=2))

@@ -100,6 +100,18 @@
           <always_on>true</always_on>
           <visualize>true</visualize>
         </sensor>
+        <!-- Independent rear telemetry; the front lidar and safety geometry are unchanged. -->
+        <sensor name="rear_lidar" type="gpu_lidar">
+          <pose>-0.285 0 0.08 0 0 3.14159</pose>
+          <topic>/scan_rear</topic>
+          <update_rate>15</update_rate>
+          <lidar>
+            <scan><horizontal><samples>181</samples><resolution>1</resolution><min_angle>-1.5708</min_angle><max_angle>1.5708</max_angle></horizontal></scan>
+            <range><min>0.08</min><max>8.0</max><resolution>0.01</resolution></range>
+          </lidar>
+          <always_on>true</always_on>
+          <visualize>false</visualize>
+        </sensor>
       </link>
 
       <link name="left_wheel">
