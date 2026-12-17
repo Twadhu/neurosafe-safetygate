@@ -1,0 +1,6 @@
+{
+  "scenario": "agreement",
+  "seed": 42,
+  "period_seconds": 0.4,
+  "loop": false
+}

@@ -260,6 +260,16 @@ def test_rest_intent_holds_the_robot_and_resets_spiking_activity():
     assert controller._applied == Twist()
 
 
+def test_reverse_intent_fails_closed_instead_of_falling_through_to_forward_motion():
+    observation = Observation(0.0, Pose(0, 0, 0), ())
+    action = MotorController("adaptive-spiking").step(
+        observation, DESTINATION, 0.0, intent=Command.BACK
+    )
+    assert action.decision == Decision.SAFE_STOP
+    assert action.motion == Twist()
+    assert action.reason == "reverse intent requires a rear-aware reverse controller"
+
+
 def test_external_safety_restriction_scales_the_applied_motor_motion():
     observation = Observation(0.0, Pose(0, 0, 0), ())
     unrestricted = MotorController("fixed").step(

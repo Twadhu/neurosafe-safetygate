@@ -1,0 +1,31 @@
+{
+  "schema": "neurosafe.live-eeg-config",
+  "version": 1,
+  "source_mode": "simulated",
+  "real_eeg_opt_in": false,
+  "topic": "/neurosafe/channels/eeg",
+  "calibration_condition_topic": "/neurosafe/live_eeg/calibration_condition",
+  "channel_names": ["C3", "C4"],
+  "sampling_rate_hz": 128.0,
+  "chunk_size": 128,
+  "period_seconds": 0.0,
+  "seed": 7,
+  "rest_calibration_windows": 8,
+  "movement_calibration_windows_per_class": 4,
+  "maximum_false_motion_rate": 0.1,
+  "maximum_wrong_direction_rate": 0.2,
+  "quality": {
+    "maximum_peak_to_peak_uv": 250.0,
+    "minimum_peak_to_peak_uv": 0.5,
+    "maximum_bad_channel_fraction": 0.25
+  },
+  "maximum_age_seconds": 0.0,
+  "lsl_stream_name": "",
+  "lsl_stream_type": "EEG",
+  "lsl_resolve_timeout_seconds": 5.0,
+  "decoder_joblib": "",
+  "feature_profile": "",
+  "calibration_path": "",
+  "load_calibration": false,
+  "scientific_boundary": "The default is synthetic protocol testing only. Real LSL input requires explicit opt-in and a separately supplied fitted decoder. No headset compatibility, human study, online accuracy, or physical-robot safety is claimed."
+}

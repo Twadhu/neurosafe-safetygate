@@ -1,0 +1,753 @@
+{
+  "world": "terrain",
+  "ros_domain_id": 175,
+  "started_at_unix": 1797509905.3570485,
+  "simulation_only": true,
+  "checks": {
+    "fresh_telemetry": true,
+    "movement_observed": {
+      "linear_x_mps": 0.44,
+      "position": [
+        0.0664399999962885,
+        6.444616651881841e-14
+      ]
+    },
+    "emergency_stop": {
+      "ack": {
+        "action": "emergency_stop",
+        "ok": true,
+        "message": "emergency stop requested",
+        "kind": "ack"
+      },
+      "linear_x_after_mps": 0.0,
+      "position_drift_over_2s_m": 9.967027203572343e-14,
+      "passed": true
+    },
+    "pause": {
+      "ack": {
+        "action": "pause",
+        "ok": true,
+        "message": "Gazebo world pause requested; emergency stop remains requested; ROS nodes and intent/EEG sources were not reset or reprogrammed",
+        "kind": "ack"
+      },
+      "result": {
+        "action": "pause",
+        "ok": true,
+        "message": "Gazebo pause succeeded; Gazebo world only; emergency stop remains requested; ROS nodes and intent/EEG sources were not reset or reprogrammed",
+        "kind": "command_result"
+      }
+    },
+    "resume_keeps_emergency_latched": {
+      "ack": {
+        "action": "resume",
+        "ok": true,
+        "message": "Gazebo world resume requested; emergency stop state is unchanged; explicit release_emergency_stop is required for motion",
+        "kind": "ack"
+      },
+      "result": {
+        "action": "resume",
+        "ok": true,
+        "message": "Gazebo resume succeeded; Gazebo world only; emergency stop state is unchanged and explicit release_emergency_stop is required for motion",
+        "kind": "command_result"
+      },
+      "linear_x_after_resume_mps": 0.0,
+      "passed": true
+    },
+    "release_and_reset": {
+      "release_ack": {
+        "action": "release_emergency_stop",
+        "ok": true,
+        "message": "emergency stop release requested",
+        "kind": "ack"
+      },
+      "reset_ack": {
+        "action": "reset",
+        "ok": true,
+        "message": "Gazebo world reset requested; emergency stop remains requested; ROS nodes and intent/EEG sources were not reset or reprogrammed",
+        "kind": "ack"
+      },
+      "reset_result": {
+        "action": "reset",
+        "ok": true,
+        "message": "Gazebo reset succeeded; world-derived telemetry cleared for generation 1; Gazebo world only; emergency stop remains requested; ROS nodes and intent/EEG sources were not reset or reprogrammed",
+        "kind": "command_result"
+      },
+      "generation_before": 0,
+      "generation_after": 1,
+      "world_telemetry_after_reset": {
+        "status": {
+          "operator_need": "LEFT",
+          "requested_command": "STOP",
+          "prediction_sources": [
+            "eeg",
+            "voice",
+            "silent_speech"
+          ],
+          "channel_quality": {
+            "eeg": 1.0,
+            "silent_speech": 1.0,
+            "voice": 1.0
+          },
+          "policy_gate_enabled": true,
+          "learning_memory_enabled": false,
+          "learning_memory_status": "disabled",
+          "learning_fault": false,
+          "gated_intent": "STOP",
+          "eeg_gate_decision": "SAFE_STOP",
+          "eeg_gate_reasons": [
+            "emergency_stop_active"
+          ],
+          "motor_skill": "wait",
+          "motor_decision": "SAFE_STOP",
+          "motor_reason": "emergency_stop_active",
+          "motion_gate_decision": "SAFE_STOP",
+          "motion_gate_reason": "emergency_stop_active",
+          "swept_clearance_m": null,
+          "neural_activity": {
+            "encoding_source": "recorded_eeg_classifier_probabilities",
+            "input_command": "STOP",
+            "gated_intent": "STOP",
+            "eeg_gate_decision": "SAFE_STOP",
+            "input_probabilities": {
+              "BACK": 0.0,
+              "FORWARD": 0.0,
+              "LEFT": 0.0,
+              "RIGHT": 0.0,
+              "STOP": 1.0
+            },
+            "input_rate_code": {
+              "STOP": {
+                "probability": 1.0,
+                "event_count": 12,
+                "bins": [
+                  true,
+                  true,
+                  true,
+                  true,
+                  true,
+                  true,
+                  true,
+                  true,
+                  true,
+                  true,
+                  true,
+                  true
+                ]
+              },
+              "LEFT": {
+                "probability": 0.0,
+                "event_count": 0,
+                "bins": [
+                  false,
+                  false,
+                  false,
+                  false,
+                  false,
+                  false,
+                  false,
+                  false,
+                  false,
+                  false,
+                  false,
+                  false
+                ]
+              },
+              "RIGHT": {
+                "probability": 0.0,
+                "event_count": 0,
+                "bins": [
+                  false,
+                  false,
+                  false,
+                  false,
+                  false,
+                  false,
+                  false,
+                  false,
+                  false,
+                  false,
+                  false,
+                  false
+                ]
+              }
+            },
+            "gated_intent_rate": 0.0,
+            "candidate_scores": {},
+            "weighted_candidate_scores": {},
+            "synaptic_weights": {
+              "advance": 1.0,
+              "arc_left": 1.0,
+              "arc_right": 1.0,
+              "pivot_left": 1.0,
+              "pivot_right": 1.0,
+              "wait": 1.0
+            },
+            "eligibility_traces": {
+              "advance": 0.0,
+              "arc_left": 0.0,
+              "arc_right": 0.0,
+              "pivot_left": 0.0,
+              "pivot_right": 0.0,
+              "wait": 0.0
+            },
+            "last_motor_reward": null,
+            "plasticity_updates": 0,
+            "plasticity_positive_updates": 0,
+            "plasticity_negative_updates": 0,
+            "plasticity_last_updated_skills": [],
+            "encoded_candidate_levels": {},
+            "membrane_potentials": {
+              "advance": 0.0,
+              "arc_left": 0.0,
+              "arc_right": 0.0,
+              "pivot_left": 0.0,
+              "pivot_right": 0.0,
+              "wait": 0.0
+            },
+            "fired_neurons": [],
+            "last_input_events": [],
+            "selected_neuron": "wait",
+            "plasticity_enabled": true,
+            "network_update_age_s": null,
+            "last_spike_age_s": null,
+            "network_totals": {
+              "events": 5,
+              "spikes": 3,
+              "updates": 3
+            }
+          },
+          "platform_profile": "none",
+          "linear_x_mps": 0.0,
+          "angular_z_radps": 0.0,
+          "input_speed_scale": 0.0,
+          "plant_forward_scale": 1.0,
+          "plant_turn_scale": 1.0,
+          "body_zone": "base",
+          "closest_obstacle_m": 1.6636765003204346,
+          "lidar_valid_beams": 181,
+          "lidar_total_beams": 181,
+          "lidar_valid_fraction": 1.0,
+          "scan_age_s": 0.0171,
+          "odometry_age_s": 0.0254,
+          "eeg_age_s": 4.9192,
+          "eeg_confidence": null,
+          "eeg_entropy": null,
+          "spiking_updates": 3,
+          "spiking_events": 5,
+          "spikes": 3,
+          "plasticity_updates": 0,
+          "last_motor_reward": null,
+          "body_model_updates": 0,
+          "body_forward_gain": 1.0,
+          "body_turn_gain": 1.0,
+          "body_predicted_forward_mps": null,
+          "body_measured_forward_mps": null,
+          "body_predicted_turn_radps": null,
+          "body_measured_turn_radps": null
+        },
+        "odometry": {
+          "position": {
+            "x": 1.7719588434852966e-18,
+            "y": 9.844587990742813e-37,
+            "z": 0.0
+          },
+          "orientation": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": -2.496796406752415e-19,
+            "w": 1.0
+          },
+          "linear": {
+            "x": -1.8318340662425427e-17,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "angular": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 6.5571375544199414e-18
+          },
+          "timestamp": 0.2,
+          "received_at": 1797509967.4593005
+        },
+        "front_lidar": {
+          "valid": 17,
+          "total": 181,
+          "min": 1.6636765003204346,
+          "range": {
+            "min": 0.07999999821186066,
+            "max": 8.0
+          },
+          "timestamp": 0.134,
+          "received_at": 1797509967.3974037
+        },
+        "rear_lidar": {
+          "valid": 17,
+          "total": 181,
+          "min": 0.6155112981796265,
+          "range": {
+            "min": 0.07999999821186066,
+            "max": 8.0
+          },
+          "timestamp": 0.134,
+          "received_at": 1797509967.4106429
+        },
+        "cmd_vel": {
+          "linear": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "angular": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 0.0
+          },
+          "received_at": 1797509967.4203753
+        }
+      }
+    }
+  },
+  "initial": {
+    "ages_s": {
+      "status": 0.046738174999973126,
+      "fused_prediction": null,
+      "eeg_prediction": null,
+      "front_lidar": 0.1485996409999757,
+      "rear_lidar": 0.11592661599996745,
+      "odometry": 0.02852006599999868,
+      "cmd_vel": 0.0557226999999898
+    },
+    "nodes": [
+      {
+        "name": "neurosafe_fusion",
+        "namespace": "/"
+      },
+      {
+        "name": "neurosafe_neuromorphic_motor",
+        "namespace": "/"
+      },
+      {
+        "name": "neurosafe_simulated_intent_sources",
+        "namespace": "/"
+      },
+      {
+        "name": "neurosafe_studio_bridge",
+        "namespace": "/"
+      },
+      {
+        "name": "ros_gz_bridge",
+        "namespace": "/"
+      }
+    ],
+    "simulation_ready": true,
+    "telemetry_fresh": true,
+    "generation": 0
+  },
+  "success": true,
+  "finished_at_unix": 1797509966.782215,
+  "latest_telemetry": {
+    "timestamp": 1797509967.471738,
+    "status": {
+      "operator_need": "LEFT",
+      "requested_command": "STOP",
+      "prediction_sources": [
+        "eeg",
+        "voice",
+        "silent_speech"
+      ],
+      "channel_quality": {
+        "eeg": 1.0,
+        "silent_speech": 1.0,
+        "voice": 1.0
+      },
+      "policy_gate_enabled": true,
+      "learning_memory_enabled": false,
+      "learning_memory_status": "disabled",
+      "learning_fault": false,
+      "gated_intent": "STOP",
+      "eeg_gate_decision": "SAFE_STOP",
+      "eeg_gate_reasons": [
+        "emergency_stop_active"
+      ],
+      "motor_skill": "wait",
+      "motor_decision": "SAFE_STOP",
+      "motor_reason": "emergency_stop_active",
+      "motion_gate_decision": "SAFE_STOP",
+      "motion_gate_reason": "emergency_stop_active",
+      "swept_clearance_m": null,
+      "neural_activity": {
+        "encoding_source": "recorded_eeg_classifier_probabilities",
+        "input_command": "STOP",
+        "gated_intent": "STOP",
+        "eeg_gate_decision": "SAFE_STOP",
+        "input_probabilities": {
+          "BACK": 0.0,
+          "FORWARD": 0.0,
+          "LEFT": 0.0,
+          "RIGHT": 0.0,
+          "STOP": 1.0
+        },
+        "input_rate_code": {
+          "STOP": {
+            "probability": 1.0,
+            "event_count": 12,
+            "bins": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true
+            ]
+          },
+          "LEFT": {
+            "probability": 0.0,
+            "event_count": 0,
+            "bins": [
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false
+            ]
+          },
+          "RIGHT": {
+            "probability": 0.0,
+            "event_count": 0,
+            "bins": [
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false,
+              false
+            ]
+          }
+        },
+        "gated_intent_rate": 0.0,
+        "candidate_scores": {},
+        "weighted_candidate_scores": {},
+        "synaptic_weights": {
+          "advance": 1.0,
+          "arc_left": 1.0,
+          "arc_right": 1.0,
+          "pivot_left": 1.0,
+          "pivot_right": 1.0,
+          "wait": 1.0
+        },
+        "eligibility_traces": {
+          "advance": 0.0,
+          "arc_left": 0.0,
+          "arc_right": 0.0,
+          "pivot_left": 0.0,
+          "pivot_right": 0.0,
+          "wait": 0.0
+        },
+        "last_motor_reward": null,
+        "plasticity_updates": 0,
+        "plasticity_positive_updates": 0,
+        "plasticity_negative_updates": 0,
+        "plasticity_last_updated_skills": [],
+        "encoded_candidate_levels": {},
+        "membrane_potentials": {
+          "advance": 0.0,
+          "arc_left": 0.0,
+          "arc_right": 0.0,
+          "pivot_left": 0.0,
+          "pivot_right": 0.0,
+          "wait": 0.0
+        },
+        "fired_neurons": [],
+        "last_input_events": [],
+        "selected_neuron": "wait",
+        "plasticity_enabled": true,
+        "network_update_age_s": null,
+        "last_spike_age_s": null,
+        "network_totals": {
+          "events": 5,
+          "spikes": 3,
+          "updates": 3
+        }
+      },
+      "platform_profile": "none",
+      "linear_x_mps": 0.0,
+      "angular_z_radps": 0.0,
+      "input_speed_scale": 0.0,
+      "plant_forward_scale": 1.0,
+      "plant_turn_scale": 1.0,
+      "body_zone": "base",
+      "closest_obstacle_m": 1.6636765003204346,
+      "lidar_valid_beams": 181,
+      "lidar_total_beams": 181,
+      "lidar_valid_fraction": 1.0,
+      "scan_age_s": 0.0171,
+      "odometry_age_s": 0.0254,
+      "eeg_age_s": 4.9192,
+      "eeg_confidence": null,
+      "eeg_entropy": null,
+      "spiking_updates": 3,
+      "spiking_events": 5,
+      "spikes": 3,
+      "plasticity_updates": 0,
+      "last_motor_reward": null,
+      "body_model_updates": 0,
+      "body_forward_gain": 1.0,
+      "body_turn_gain": 1.0,
+      "body_predicted_forward_mps": null,
+      "body_measured_forward_mps": null,
+      "body_predicted_turn_radps": null,
+      "body_measured_turn_radps": null
+    },
+    "eeg": {
+      "channel_quality": {
+        "eeg": 1.0,
+        "silent_speech": 1.0,
+        "voice": 1.0
+      },
+      "command": "STOP",
+      "created_at": 1797509962.493396,
+      "decision_id": 11,
+      "fusion": "streaming_spiking_brain",
+      "probabilities": {
+        "BACK": 0.0,
+        "FORWARD": 0.0,
+        "LEFT": 0.0,
+        "RIGHT": 0.0,
+        "STOP": 1.0
+      },
+      "sources": [
+        "eeg",
+        "voice",
+        "silent_speech"
+      ],
+      "status": "prediction",
+      "source": "fused_prediction",
+      "received_at": 1797509962.4950628
+    },
+    "odometry": {
+      "position": {
+        "x": 1.7719588434852966e-18,
+        "y": 9.844587990742813e-37,
+        "z": 0.0
+      },
+      "orientation": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": -2.496796406752415e-19,
+        "w": 1.0
+      },
+      "linear": {
+        "x": -1.8318340662425427e-17,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "angular": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 6.5571375544199414e-18
+      },
+      "timestamp": 0.2,
+      "received_at": 1797509967.4593005
+    },
+    "front_lidar": {
+      "valid": 17,
+      "total": 181,
+      "min": 1.6636765003204346,
+      "range": {
+        "min": 0.07999999821186066,
+        "max": 8.0
+      },
+      "timestamp": 0.134,
+      "received_at": 1797509967.3974037
+    },
+    "rear_lidar": {
+      "valid": 17,
+      "total": 181,
+      "min": 0.6155112981796265,
+      "range": {
+        "min": 0.07999999821186066,
+        "max": 8.0
+      },
+      "timestamp": 0.134,
+      "received_at": 1797509967.4106429
+    },
+    "cmd_vel": {
+      "linear": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "angular": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      "received_at": 1797509967.4203753
+    },
+    "path": [
+      {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 0.0
+      },
+      {
+        "x": -1.655808263702367e-19,
+        "y": 1.2884708968573498e-36,
+        "z": 0.0
+      },
+      {
+        "x": -1.6460014596052817e-19,
+        "y": 1.2886056281555892e-36,
+        "z": 0.0
+      },
+      {
+        "x": 3.2006381939279964e-18,
+        "y": -8.050744060958133e-38,
+        "z": 0.0
+      },
+      {
+        "x": 2.6265908647633395e-18,
+        "y": 4.3120140313505785e-37,
+        "z": 0.0
+      },
+      {
+        "x": 2.1558798603013364e-18,
+        "y": 7.670760558054838e-37,
+        "z": 0.0
+      },
+      {
+        "x": 1.7719588434852966e-18,
+        "y": 9.844587990742813e-37,
+        "z": 0.0
+      }
+    ],
+    "ages_s": {
+      "status": 0.05237173300002951,
+      "fused_prediction": 4.97667610000002,
+      "eeg_prediction": null,
+      "front_lidar": 0.07433479200000193,
+      "rear_lidar": 0.061095650000027035,
+      "odometry": 0.012438158000009025,
+      "cmd_vel": 0.051363675000004605
+    },
+    "connected": true,
+    "socket_connected": true,
+    "simulation_ready": true,
+    "telemetry_fresh": true,
+    "generation": 1,
+    "nodes": [
+      {
+        "name": "neurosafe_fusion",
+        "namespace": "/"
+      },
+      {
+        "name": "neurosafe_neuromorphic_motor",
+        "namespace": "/"
+      },
+      {
+        "name": "neurosafe_simulated_intent_sources",
+        "namespace": "/"
+      },
+      {
+        "name": "neurosafe_studio_bridge",
+        "namespace": "/"
+      },
+      {
+        "name": "ros_gz_bridge",
+        "namespace": "/"
+      }
+    ]
+  },
+  "command_results": [
+    {
+      "action": "emergency_stop",
+      "ok": true,
+      "message": "emergency stop requested",
+      "kind": "ack"
+    },
+    {
+      "action": "pause",
+      "ok": true,
+      "message": "Gazebo world pause requested; emergency stop remains requested; ROS nodes and intent/EEG sources were not reset or reprogrammed",
+      "kind": "ack"
+    },
+    {
+      "action": "pause",
+      "ok": true,
+      "message": "Gazebo pause succeeded; Gazebo world only; emergency stop remains requested; ROS nodes and intent/EEG sources were not reset or reprogrammed",
+      "kind": "command_result"
+    },
+    {
+      "action": "resume",
+      "ok": true,
+      "message": "Gazebo world resume requested; emergency stop state is unchanged; explicit release_emergency_stop is required for motion",
+      "kind": "ack"
+    },
+    {
+      "action": "resume",
+      "ok": true,
+      "message": "Gazebo resume succeeded; Gazebo world only; emergency stop state is unchanged and explicit release_emergency_stop is required for motion",
+      "kind": "command_result"
+    },
+    {
+      "action": "release_emergency_stop",
+      "ok": true,
+      "message": "emergency stop release requested",
+      "kind": "ack"
+    },
+    {
+      "action": "reset",
+      "ok": true,
+      "message": "Gazebo world reset requested; emergency stop remains requested; ROS nodes and intent/EEG sources were not reset or reprogrammed",
+      "kind": "ack"
+    },
+    {
+      "action": "reset",
+      "ok": true,
+      "message": "Gazebo reset succeeded; world-derived telemetry cleared for generation 1; Gazebo world only; emergency stop remains requested; ROS nodes and intent/EEG sources were not reset or reprogrammed",
+      "kind": "command_result"
+    }
+  ],
+  "owned_processes": {
+    "studio": {
+      "returncode": null,
+      "pgid": 462
+    }
+  },
+  "cleanup_complete": true
+}

@@ -95,6 +95,34 @@ class CircuitResult:
         return Command.STOP if value < 0 else self.commands[value]
 
 
+def _conflicting_motion_trials(
+    readings: np.ndarray,
+    active: np.ndarray,
+    commands: Sequence[Command],
+) -> np.ndarray:
+    """Mark trials whose latest strong channel leaders request different motion commands."""
+
+    latest = readings[:, -1, :, :]
+    batch, channels = active.shape
+    conflict = np.zeros(batch, dtype=bool)
+    for trial in range(batch):
+        leaders: set[int] = set()
+        for channel in range(channels):
+            if not active[trial, channel]:
+                continue
+            values = latest[trial, channel]
+            leader = int(values.argmax())
+            runner_up = float(np.partition(values, -2)[-2])
+            if (
+                commands[leader] != Command.STOP
+                and values[leader] >= 0.35
+                and values[leader] - runner_up >= 0.05
+            ):
+                leaders.add(leader)
+        conflict[trial] = len(leaders) > 1
+    return conflict
+
+
 class SpikingDecisionCircuit:
     """Batch simulation: every trial is an independent copy of the same circuit."""
 
@@ -131,6 +159,7 @@ class SpikingDecisionCircuit:
         mask = np.ones((batch, channels), bool) if active is None else np.asarray(active, bool)
         if mask.shape != (batch, channels):
             raise ValueError("active must have shape (batch, channels)")
+        conflict = _conflicting_motion_trials(data, mask, self.commands)
 
         rng = np.random.default_rng(self.seed)
         dt = cfg.dt_s
@@ -201,7 +230,7 @@ class SpikingDecisionCircuit:
                 rate_trace.append(rate[0].copy())
             now = (step + 1) * dt
             if now >= cfg.minimum_decision_s:
-                pending = decision < 0
+                pending = (decision < 0) & ~conflict
                 if pending.any():
                     leader = rate.argmax(1)
                     top = rate[np.arange(batch), leader]
@@ -213,7 +242,7 @@ class SpikingDecisionCircuit:
                         decided_at[crossed] = now
                         total = np.maximum(rate.sum(1), 1e-9)
                         confidence[crossed] = (top / total)[crossed]
-            if (decision >= 0).all() and not trace:
+            if ((decision >= 0) | conflict).all() and not trace:
                 break
 
         evidence = np.zeros((batch, channels))
@@ -278,6 +307,66 @@ class ChannelReliability:
         self.updates += 1
 
 
+def _stream_leader(
+    probabilities: dict[Command, float],
+    commands: Sequence[Command],
+    *,
+    minimum_probability: float,
+    minimum_margin: float,
+) -> Command | None:
+    """Return an unambiguous stream leader, or ``None`` for weak/uncertain evidence."""
+
+    values = {command: float(probabilities.get(command, 0.0)) for command in commands}
+    ordered = sorted(values, key=values.get, reverse=True)
+    if len(ordered) < 2:
+        return None
+    leader, runner_up = ordered[:2]
+    if (
+        values[leader] >= minimum_probability
+        and values[leader] - values[runner_up] >= minimum_margin
+    ):
+        return leader
+    return None
+
+
+def _stream_safety_override(
+    readings: dict[str, dict[Command, float]],
+    commands: Sequence[Command],
+    now: float,
+) -> tuple[bool, Prediction | None]:
+    """Apply deterministic stream semantics before stochastic neural competition.
+
+    A confident REST/STOP command from any one channel always wins. Strongly conflicting motion
+    commands produce no prediction (HOLD) and clear accumulated evidence; random neural tie-breaking
+    must never turn a left/right disagreement into an authorised direction.
+    """
+
+    for probabilities in readings.values():
+        if _stream_leader(
+            probabilities, commands, minimum_probability=0.50, minimum_margin=0.10
+        ) != Command.STOP:
+            continue
+        total = sum(float(probabilities.get(command, 0.0)) for command in commands)
+        if total <= 0.0:
+            continue
+        normalised = {
+            command: float(probabilities.get(command, 0.0)) / total for command in commands
+        }
+        normalised[Command.STOP] += 1.0 - sum(normalised.values())
+        return True, Prediction(Command.STOP, normalised, now)
+
+    motion_leaders = set()
+    for probabilities in readings.values():
+        leader = _stream_leader(
+            probabilities, commands, minimum_probability=0.35, minimum_margin=0.05
+        )
+        if leader is not None and leader != Command.STOP:
+            motion_leaders.add(leader)
+    if len(motion_leaders) > 1:
+        return True, None
+    return False, None
+
+
 class StreamingBrain:
     """One-trial-at-a-time wrapper for a live loop (ROS node, demos).
 
@@ -293,6 +382,7 @@ class StreamingBrain:
         self._readings: list[np.ndarray] = []
         self._active: list[np.ndarray] = []
         self.last_result: CircuitResult | None = None
+        self.last_override: str | None = None
         self._rounds = 0
 
     def reset(self) -> None:
@@ -305,6 +395,7 @@ class StreamingBrain:
         commands = self.circuit.commands
         frame = np.zeros((len(self.channels), len(commands)))
         present = np.zeros(len(self.channels), bool)
+        clean_readings: dict[str, dict[Command, float]] = {}
         for index, name in enumerate(self.channels):
             probabilities = readings.get(name)
             if not probabilities:
@@ -314,6 +405,16 @@ class StreamingBrain:
                 continue  # a bad reading is treated as an absent channel, never as evidence
             frame[index] = values
             present[index] = True
+            clean_readings[name] = {
+                command: float(values[position]) for position, command in enumerate(commands)
+            }
+        self.last_override = None
+        handled, override = _stream_safety_override(clean_readings, commands, now)
+        if handled:
+            self.reset()
+            self.last_result = None
+            self.last_override = "stop" if override is not None else "conflict"
+            return override
         self._readings.append(frame)
         self._active.append(present)
         stacked = np.stack(self._readings)[None]

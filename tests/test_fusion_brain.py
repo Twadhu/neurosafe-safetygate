@@ -238,6 +238,27 @@ def test_streaming_brain_decides_and_ignores_corrupt_readings():
     assert nothing is None
 
 
+def test_streaming_brain_never_breaks_a_strong_motion_conflict_by_random_spiking():
+    left = {c: (0.7 if c == Command.LEFT else 0.075) for c in COMMANDS}
+    right = {c: (0.7 if c == Command.RIGHT else 0.075) for c in COMMANDS}
+    for seed in range(4):
+        brain = StreamingBrain((EEG, VOICE), seed=seed)
+        for trial in range(12):
+            assert brain.push({EEG: left, VOICE: right}, now=trial * 0.4) is None
+            assert brain._readings == []
+
+
+def test_streaming_brain_gives_a_confident_stop_priority_over_motion():
+    left = {c: (0.9 if c == Command.LEFT else 0.025) for c in COMMANDS}
+    stop = {c: (0.9 if c == Command.STOP else 0.025) for c in COMMANDS}
+    brain = StreamingBrain((EEG, VOICE), seed=3)
+    result = brain.push({EEG: left, VOICE: stop}, now=1.0)
+    assert result is not None
+    assert result.command == Command.STOP
+    assert result.valid
+    assert brain._readings == []
+
+
 # ---- study helpers -----------------------------------------------------------------------------
 
 def test_score_and_cluster_bootstrap_are_consistent():

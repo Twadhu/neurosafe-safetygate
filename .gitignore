@@ -9,6 +9,9 @@ dist/
 .coverage
 htmlcov/
 .venv/
+.venv-studio/
+.venv-wsl/
+.neurosafe-studio/
 venv/
 .env
 .DS_Store
@@ -19,6 +22,8 @@ data/processed/
 ros2_ws/build/
 ros2_ws/install/
 ros2_ws/log/
+packaging/build/
+packaging/dist/
 artifacts/*
 !artifacts/.gitkeep
 

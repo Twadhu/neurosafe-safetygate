@@ -1,0 +1,29 @@
+﻿{
+    "success":  true,
+    "shortcuts":  [
+                      {
+                          "path":  "C:\\Users\\My PC\\OneDrive\\سطح المكتب\\NeuroSafe Studio.lnk",
+                          "exists":  true,
+                          "bytes":  3107,
+                          "target":  "C:\\Users\\My PC\\OneDrive\\Documents\\kimi\\tasks\\2026-12-17\\17-14-22-ef64092c\\repo\\packaging\\dist\\NeuroSafe Studio.exe",
+                          "target_correct":  true,
+                          "arguments":  "\"--repo\" \"C:\\Users\\My PC\\OneDrive\\Documents\\kimi\\tasks\\2026-12-17\\17-14-22-ef64092c\\repo\" \"--distro\" \"Ubuntu-24.04\"",
+                          "arguments_contain_repo":  true,
+                          "arguments_contain_distro":  true,
+                          "working_directory":  "C:\\Users\\My PC\\OneDrive\\Documents\\kimi\\tasks\\2026-12-17\\17-14-22-ef64092c\\repo"
+                      },
+                      {
+                          "path":  "C:\\Users\\My PC\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\NeuroSafe Studio\\NeuroSafe Studio.lnk",
+                          "exists":  true,
+                          "bytes":  3107,
+                          "target":  "C:\\Users\\My PC\\OneDrive\\Documents\\kimi\\tasks\\2026-12-17\\17-14-22-ef64092c\\repo\\packaging\\dist\\NeuroSafe Studio.exe",
+                          "target_correct":  true,
+                          "arguments":  "\"--repo\" \"C:\\Users\\My PC\\OneDrive\\Documents\\kimi\\tasks\\2026-12-17\\17-14-22-ef64092c\\repo\" \"--distro\" \"Ubuntu-24.04\"",
+                          "arguments_contain_repo":  true,
+                          "arguments_contain_distro":  true,
+                          "working_directory":  "C:\\Users\\My PC\\OneDrive\\Documents\\kimi\\tasks\\2026-12-17\\17-14-22-ef64092c\\repo"
+                      }
+                  ],
+    "settings_path":  "C:\\Users\\My PC\\OneDrive\\Documents\\kimi\\tasks\\2026-12-17\\17-14-22-ef64092c\\repo\\.neurosafe-studio\\settings.json",
+    "settings_exist":  true
+}

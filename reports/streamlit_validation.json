@@ -1,0 +1,31 @@
+{
+  "simulation_only": true,
+  "url": "http://127.0.0.1:8517/",
+  "checks": {
+    "health": {
+      "status": 200,
+      "body": "ok"
+    },
+    "main": {
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "bytes": 7863,
+      "contains_streamlit_shell": true
+    },
+    "live_demonstration": {
+      "status": 200,
+      "content_type": "text/html; charset=utf-8",
+      "bytes": 7863,
+      "contains_streamlit_shell": true
+    },
+    "live_page_source_title": true
+  },
+  "success": true,
+  "cleanup_complete": true,
+  "owned_processes": {
+    "streamlit": {
+      "returncode": 0,
+      "pgid": 486
+    }
+  }
+}

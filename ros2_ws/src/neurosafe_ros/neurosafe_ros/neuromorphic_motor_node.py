@@ -9,15 +9,19 @@ import rclpy
 from geometry_msgs.msg import Twist as RosTwist
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool, String
 
+from neurosafe.channels import PolicyGate
 from neurosafe.embodied.checkpoint import build_motor_controller, save_context_memory
 from neurosafe.embodied.controller import rate_code_probabilities
 from neurosafe.embodied.eeg_closed_loop import RecordedIntent
 from neurosafe.embodied.world import RADIUS, Observation, Pose, Twist
 from neurosafe.guard import GuardedGate
+from neurosafe.intent_channels import CHANNEL_NAMES
+from neurosafe.learning_manager import LearningManager
+from neurosafe.learning_messages import parse_reviewed_mission_outcome
 from neurosafe.models import Command, Prediction, RobotContext
 from neurosafe.ros_adapter import (
     LidarFrame,
@@ -53,6 +57,7 @@ class NeuromorphicMotorNode(Node):
         # motion instead of the marker and can start from a saved, validated context memory.
         self.declare_parameter("controller_kind", "adaptive")
         self.declare_parameter("context_checkpoint_path", "")
+        self.declare_parameter("learning_checkpoint_path", "")
         self.declare_parameter("checkpoint_save_period_seconds", 30.0)
         self.declare_parameter("enable_recovery", False)
         # "" keeps the unchanged robot; "wheelchair" adds the assistive-wheelchair platform
@@ -65,6 +70,9 @@ class NeuromorphicMotorNode(Node):
         self.declare_parameter("gate_confirm_window", 1)
         self.declare_parameter("gate_health_monitor", False)
         self.declare_parameter("gate_health_flip_limit", 4)
+        # The legacy EEG topic and GuardedGate remain the default. Fused intent is opt-in.
+        self.declare_parameter("prediction_topic", "/neurosafe/eeg_prediction")
+        self.declare_parameter("use_policy_gate", False)
 
         config_path = Path(str(self.get_parameter("config_path").value))
         try:
@@ -75,15 +83,22 @@ class NeuromorphicMotorNode(Node):
 
         self.profile = get_profile(str(self.get_parameter("profile").value))
         self.body_velocity = Twist()
-        # The profile can only make the EEG-input gate stricter; its thresholds stay as given.
-        self.input_gate = GuardedGate.from_options(
-            config if self.profile is None else self.profile.apply_to(config),
-            temperature=float(self.get_parameter("gate_temperature").value),
-            confirm_required=int(self.get_parameter("gate_confirm_required").value),
-            confirm_window=int(self.get_parameter("gate_confirm_window").value),
-            health=bool(self.get_parameter("gate_health_monitor").value),
-            health_flip_limit=int(self.get_parameter("gate_health_flip_limit").value),
-        )
+        input_config = config if self.profile is None else self.profile.apply_to(config)
+        self.use_policy_gate = bool(self.get_parameter("use_policy_gate").value)
+        if self.use_policy_gate:
+            # PolicyGate changes only source-dependent confidence thresholds. Its SafetyGate
+            # instances retain every physical, validity and emergency hard stop.
+            self.input_gate = PolicyGate(input_config)
+        else:
+            # Keep all optional legacy calibration, confirmation and health guards unchanged.
+            self.input_gate = GuardedGate.from_options(
+                input_config,
+                temperature=float(self.get_parameter("gate_temperature").value),
+                confirm_required=int(self.get_parameter("gate_confirm_required").value),
+                confirm_window=int(self.get_parameter("gate_confirm_window").value),
+                health=bool(self.get_parameter("gate_health_monitor").value),
+                health_flip_limit=int(self.get_parameter("gate_health_flip_limit").value),
+            )
         self.motor, memory_status = build_motor_controller(
             str(self.get_parameter("controller_kind").value),
             config,
@@ -92,6 +107,15 @@ class NeuromorphicMotorNode(Node):
             profile=self.profile,
         )
         self.checkpoint_path = str(self.get_parameter("context_checkpoint_path").value)
+        learning_path = str(self.get_parameter("learning_checkpoint_path").value).strip()
+        self.learning_manager = LearningManager(learning_path) if learning_path else None
+        self.learning_status = (
+            "disabled" if self.learning_manager is None else "cold: no accepted checkpoint"
+        )
+        if self.learning_manager is not None:
+            restored = self.learning_manager.restore(**self._learning_targets())
+            self.learning_status = restored.status
+            self.get_logger().info(f"Bounded motor learning memory: {restored.status}")
         self.get_logger().info(f"Motor controller: {memory_status}")
         self.goal = (
             float(self.get_parameter("goal_x").value),
@@ -117,19 +141,23 @@ class NeuromorphicMotorNode(Node):
         self.scan_received_at: float | None = None
         self.closest_obstacle: float | None = None
         self.emergency_stop = False
+        self.learning_fault = False
         self.intent = Command.STOP
         self.intent_speed_scale = 0.0
         self.intent_rate_code = 0.0
         self.intent_received_at: float | None = None
         self.latest_prediction: Prediction | None = None
+        self.latest_prediction_sources: tuple[str, ...] = ()
+        self.latest_channel_quality: dict[str, float] = {}
         self.latest_gate_result = None
         self.latest_gate_error = "waiting_for_prediction"
 
         self.velocity_publisher = self.create_publisher(RosTwist, "/cmd_vel", 10)
         self.status_publisher = self.create_publisher(String, "/neurosafe/status", 10)
-        self.create_subscription(
-            String, "/neurosafe/eeg_prediction", self.on_prediction, 10
-        )
+        prediction_topic = str(self.get_parameter("prediction_topic").value)
+        if not prediction_topic.strip():
+            raise ValueError("prediction_topic must be a non-empty ROS topic")
+        self.create_subscription(String, prediction_topic, self.on_prediction, 10)
         self.create_subscription(
             Odometry, "/odom", self.on_odom, qos_profile_sensor_data
         )
@@ -137,23 +165,97 @@ class NeuromorphicMotorNode(Node):
             LaserScan, "/scan", self.on_scan, qos_profile_sensor_data
         )
         self.create_subscription(
-            Bool, "/neurosafe/emergency_stop", self.on_emergency, 10
+            Bool,
+            "/neurosafe/emergency_stop",
+            self.on_emergency,
+            QoSProfile(
+                depth=1,
+                reliability=ReliabilityPolicy.RELIABLE,
+                durability=DurabilityPolicy.TRANSIENT_LOCAL,
+            ),
         )
+        if self.learning_manager is not None:
+            self.create_subscription(
+                String,
+                "/neurosafe/learning/mission_outcome",
+                self.on_learning_outcome,
+                10,
+            )
+            self.create_subscription(
+                Bool, "/neurosafe/learning/rollback", self.on_learning_rollback, 10
+            )
 
         period = float(self.get_parameter("control_period_seconds").value)
         if not math.isfinite(period) or period <= 0:
             raise ValueError("control_period_seconds must be a finite positive number")
         self.timer = self.create_timer(period, self.control_tick)
         save_period = float(self.get_parameter("checkpoint_save_period_seconds").value)
-        if hasattr(self.motor, "library") and self.checkpoint_path and save_period > 0:
+        if (
+            self.learning_manager is None
+            and hasattr(self.motor, "library")
+            and self.checkpoint_path
+            and save_period > 0
+        ):
             self.create_timer(save_period, self.save_memory)
         self.get_logger().info(
             "Neuromorphic motor controller ready; waiting for odometry, lidar and EEG"
         )
 
-    def save_memory(self) -> None:
-        """Persist trusted contexts; a failed save must never disturb the control loop."""
+    def _learning_targets(self) -> dict[str, object]:
+        return {
+            "plasticity": self.motor.network.plasticity,
+            "body_models": self.motor.models,
+            "context_library": getattr(self.motor, "library", None),
+        }
 
+    def _latch_learning_fault(self, reason: str) -> None:
+        self.learning_fault = True
+        self.intent = Command.STOP
+        self.intent_speed_scale = 0.0
+        self.intent_rate_code = 0.0
+        self.intent_received_at = None
+        self.latest_prediction = None
+        self.latest_gate_result = None
+        self.latest_gate_error = reason
+        self.publish_stop(reason)
+
+    def on_learning_outcome(self, message: String) -> None:
+        """Commit only externally reviewed, violation-free mission evidence."""
+
+        if self.learning_manager is None:
+            return
+        try:
+            payload = json.loads(message.data)
+            outcome = parse_reviewed_mission_outcome(payload)
+            result = self.learning_manager.commit(outcome, **self._learning_targets())
+            self.learning_status = result.reason
+            self.get_logger().info(f"Motor learning commit: {result.reason}")
+        except (TypeError, ValueError, OSError, json.JSONDecodeError) as exc:
+            self.learning_status = f"rejected: invalid reviewed outcome ({exc})"
+            self.get_logger().error(self.learning_status)
+
+    def on_learning_rollback(self, message: Bool) -> None:
+        if self.learning_manager is None or not bool(message.data):
+            return
+        try:
+            restored = self.learning_manager.rollback(**self._learning_targets())
+            self.learning_status = restored.status
+            self.learning_fault = not restored.restored
+            if restored.restored:
+                self.get_logger().info(f"Motor learning rollback: {restored.status}")
+            else:
+                self._latch_learning_fault("learning_rollback_unavailable")
+                self.get_logger().warning(f"Motor learning rollback unavailable: {restored.status}")
+        except (TypeError, ValueError, OSError) as exc:
+            self.learning_status = f"rollback failed closed: {exc}"
+            self._latch_learning_fault("learning_rollback_failed")
+            self.get_logger().error(self.learning_status)
+
+    def save_memory(self) -> None:
+        """Persist trusted contexts; reviewed learning mode disables unreviewed auto-saves."""
+
+        if self.learning_manager is not None:
+            return
         library = getattr(self.motor, "library", None)
         if library is None or not self.checkpoint_path:
             return
@@ -209,16 +311,52 @@ class NeuromorphicMotorNode(Node):
             self.intent_rate_code = 0.0
             self.publish_stop("emergency_stop_active")
 
+    @staticmethod
+    def prediction_provenance(payload: dict) -> tuple[tuple[str, ...], dict[str, float]]:
+        """Validate optional fused-source metadata; legacy payloads remain EEG-only."""
+
+        raw_sources = payload.get("sources", ("eeg",))
+        if not isinstance(raw_sources, (list, tuple)):
+            raise TypeError("prediction sources must be an array")
+        if any(
+            not isinstance(source, str) or source not in CHANNEL_NAMES
+            for source in raw_sources
+        ):
+            raise ValueError("prediction sources contain an unknown channel")
+        sources = tuple(dict.fromkeys(raw_sources))
+
+        raw_quality = payload.get("channel_quality", {})
+        if not isinstance(raw_quality, dict):
+            raise TypeError("channel_quality must be an object")
+        quality: dict[str, float] = {}
+        for channel, value in raw_quality.items():
+            if channel not in CHANNEL_NAMES:
+                raise ValueError("channel_quality contains an unknown channel")
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise TypeError("channel_quality values must be numbers, not booleans")
+            if not math.isfinite(value):
+                raise ValueError("channel_quality values must be finite")
+            if not 0.0 <= float(value) <= 1.0:
+                raise ValueError("channel_quality values must be in [0, 1]")
+            quality[channel] = float(value)
+        return sources, quality
+
     def on_prediction(self, message: String) -> None:
+        if self.learning_fault:
+            self.publish_stop(self.latest_gate_error or "learning_rollback_failed")
+            return
         try:
             payload = json.loads(message.data)
             prediction = parse_eeg_prediction_payload(payload, now=time.time())
+            sources, channel_quality = self.prediction_provenance(payload)
         except (TypeError, ValueError) as exc:
             self.intent = Command.STOP
             self.intent_speed_scale = 0.0
             self.intent_rate_code = 0.0
             self.intent_received_at = time.monotonic()
             self.latest_prediction = None
+            self.latest_prediction_sources = ()
+            self.latest_channel_quality = {}
             self.latest_gate_result = None
             self.latest_gate_error = f"malformed_prediction: {exc}"
             self.get_logger().error(self.latest_gate_error)
@@ -230,8 +368,13 @@ class NeuromorphicMotorNode(Node):
             emergency_stop=self.emergency_stop,
             now=time.time(),
         )
-        result = self.input_gate.evaluate(prediction, context)
+        if self.use_policy_gate:
+            result = self.input_gate.evaluate(prediction, context, sources)
+        else:
+            result = self.input_gate.evaluate(prediction, context)
         self.latest_prediction = prediction
+        self.latest_prediction_sources = sources
+        self.latest_channel_quality = channel_quality
         self.latest_gate_result = result
         self.latest_gate_error = ""
         self.intent = result.output_command
@@ -254,6 +397,14 @@ class NeuromorphicMotorNode(Node):
 
     def control_tick(self) -> None:
         now = time.monotonic()
+        if self.learning_fault:
+            self.intent = Command.STOP
+            self.intent_speed_scale = 0.0
+            self.intent_rate_code = 0.0
+            self.intent_received_at = None
+            self.latest_gate_result = None
+            self.publish_stop(self.latest_gate_error or "learning_rollback_failed")
+            return
         if (
             self.pose is None
             or self.lidar_frame is None
@@ -449,6 +600,12 @@ class NeuromorphicMotorNode(Node):
                     if self.latest_prediction is not None
                     else "UNKNOWN"
                 ),
+                "prediction_sources": list(self.latest_prediction_sources),
+                "channel_quality": dict(self.latest_channel_quality),
+                "policy_gate_enabled": self.use_policy_gate,
+                "learning_memory_enabled": self.learning_manager is not None,
+                "learning_memory_status": self.learning_status,
+                "learning_fault": self.learning_fault,
                 "gated_intent": self.intent.value,
                 "eeg_gate_decision": (
                     gate.decision.value if gate is not None else "SAFE_STOP"
@@ -534,6 +691,9 @@ class NeuromorphicMotorNode(Node):
                 "motor_reason": reason,
                 "motion_gate_decision": "SAFE_STOP",
                 "motion_gate_reason": reason,
+                "learning_memory_enabled": self.learning_manager is not None,
+                "learning_memory_status": self.learning_status,
+                "learning_fault": self.learning_fault,
                 "swept_clearance_m": None,
                 "body_zone": self.motor.zone,
                 "body_model_updates": self.motor.model.updates,
