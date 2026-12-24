@@ -9,7 +9,11 @@ description = "Simulation-first multimodal neuromorphic control with bounded lea
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{name = "Abdullah Faisal Abdo Othman Abbas"}]
-dependencies = ["numpy>=1.26", "pandas>=2.0"]
+dependencies = [
+  "numpy>=1.26",
+  "pandas>=2.0",
+  "neurocore @ git+https://github.com/Twadhu/NeuroCore.git@a0887c84cc9568cf0f51976a5b0bdde37ec5dcec",
+]
 
 [project.optional-dependencies]
 eeg = ["mne>=1.7", "scikit-learn>=1.4", "scipy>=1.11", "joblib>=1.3"]
