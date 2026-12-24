@@ -1,0 +1,263 @@
+{
+  "dataset": "Recorded PhysioNet EEG steering probability arrays; not raw EDF decoding",
+  "input": "reports/fusion_study/eeg_steering_window_probs.npz",
+  "train_trials": 900,
+  "test_trials": 900,
+  "train_participants": [
+    4,
+    7,
+    34,
+    35,
+    50,
+    55,
+    75,
+    80,
+    87,
+    107
+  ],
+  "test_participants": [
+    1,
+    6,
+    11,
+    16,
+    21,
+    26,
+    31,
+    36,
+    41,
+    46
+  ],
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "epochs": 2,
+  "baseline": {
+    "trials": 900,
+    "balanced_accuracy": 0.46881290496443934,
+    "accuracy": 0.47333333333333333,
+    "decided_accuracy": 0.47333333333333333,
+    "coverage": 1.0,
+    "false_positive_motion_rate": 0.5111111111111111,
+    "false_negative_motion_rate": 0.28444444444444444,
+    "wrong_direction_rate": 0.2577777777777778
+  },
+  "summary": {
+    "p2": {
+      "balanced_accuracy": {
+        "mean": 0.1311111111111111,
+        "std": 0.0
+      },
+      "accuracy": {
+        "mean": 0.19666666666666666,
+        "std": 0.0
+      },
+      "coverage": {
+        "mean": 0.4155555555555555,
+        "std": 5.551115123125783e-17
+      },
+      "false_positive_motion_rate": {
+        "mean": 0.0,
+        "std": 0.0
+      },
+      "false_negative_motion_rate": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "mean_inference_ms": 6.760485851555131,
+      "training_seconds": 22.3908950999806
+    },
+    "p3": {
+      "balanced_accuracy": {
+        "mean": 0.20124667533715304,
+        "std": 0.008402583545225698
+      },
+      "accuracy": {
+        "mean": 0.2707407407407407,
+        "std": 0.008231892878108476
+      },
+      "coverage": {
+        "mean": 0.5814814814814815,
+        "std": 0.0005237828008789013
+      },
+      "false_positive_motion_rate": {
+        "mean": 0.08592592592592592,
+        "std": 0.031548947317106446
+      },
+      "false_negative_motion_rate": {
+        "mean": 0.885925925925926,
+        "std": 0.0485623211943223
+      },
+      "mean_inference_ms": 15.521733852564703,
+      "training_seconds": 204.54845546667153
+    }
+  },
+  "runs": [
+    {
+      "seed": 0,
+      "p2": {
+        "metrics": {
+          "trials": 900,
+          "balanced_accuracy": 0.1311111111111111,
+          "accuracy": 0.19666666666666666,
+          "decided_accuracy": 0.4732620320855615,
+          "coverage": 0.41555555555555557,
+          "false_positive_motion_rate": 0.0,
+          "false_negative_motion_rate": 1.0,
+          "wrong_direction_rate": 0.0
+        },
+        "learning_curve": [
+          {
+            "epoch": 1,
+            "training_replay_accuracy": 0.205
+          },
+          {
+            "epoch": 2,
+            "training_replay_accuracy": 0.205
+          }
+        ],
+        "training_seconds": 18.09557889995631,
+        "mean_inference_ms": 5.1449555549253185,
+        "p95_inference_ms": 10.25459500087887
+      },
+      "p3": {
+        "metrics": {
+          "trials": 900,
+          "balanced_accuracy": 0.21242621298932596,
+          "accuracy": 0.2722222222222222,
+          "decided_accuracy": 0.4675572519083969,
+          "coverage": 0.5822222222222222,
+          "false_positive_motion_rate": 0.11555555555555555,
+          "false_negative_motion_rate": 0.82,
+          "wrong_direction_rate": 0.08444444444444445
+        },
+        "learning_curve": [
+          {
+            "epoch": 1,
+            "training_replay_accuracy": 0.32
+          },
+          {
+            "epoch": 2,
+            "training_replay_accuracy": 0.33
+          }
+        ],
+        "training_seconds": 246.7367180000292,
+        "mean_inference_ms": 19.975194446095784,
+        "p95_inference_ms": 36.47601498814762
+      }
+    },
+    {
+      "seed": 1,
+      "p2": {
+        "metrics": {
+          "trials": 900,
+          "balanced_accuracy": 0.1311111111111111,
+          "accuracy": 0.19666666666666666,
+          "decided_accuracy": 0.4732620320855615,
+          "coverage": 0.41555555555555557,
+          "false_positive_motion_rate": 0.0,
+          "false_negative_motion_rate": 1.0,
+          "wrong_direction_rate": 0.0
+        },
+        "learning_curve": [
+          {
+            "epoch": 1,
+            "training_replay_accuracy": 0.205
+          },
+          {
+            "epoch": 2,
+            "training_replay_accuracy": 0.205
+          }
+        ],
+        "training_seconds": 34.85897830000613,
+        "mean_inference_ms": 10.162125222268514,
+        "p95_inference_ms": 23.27227498462888
+      },
+      "p3": {
+        "metrics": {
+          "trials": 900,
+          "balanced_accuracy": 0.192168558941732,
+          "accuracy": 0.26,
+          "decided_accuracy": 0.4474187380497132,
+          "coverage": 0.5811111111111111,
+          "false_positive_motion_rate": 0.1,
+          "false_negative_motion_rate": 0.9022222222222223,
+          "wrong_direction_rate": 0.04
+        },
+        "learning_curve": [
+          {
+            "epoch": 1,
+            "training_replay_accuracy": 0.33
+          },
+          {
+            "epoch": 2,
+            "training_replay_accuracy": 0.32
+          }
+        ],
+        "training_seconds": 200.3815300000133,
+        "mean_inference_ms": 12.725321222096682,
+        "p95_inference_ms": 25.749910000013184
+      }
+    },
+    {
+      "seed": 2,
+      "p2": {
+        "metrics": {
+          "trials": 900,
+          "balanced_accuracy": 0.1311111111111111,
+          "accuracy": 0.19666666666666666,
+          "decided_accuracy": 0.4732620320855615,
+          "coverage": 0.41555555555555557,
+          "false_positive_motion_rate": 0.0,
+          "false_negative_motion_rate": 1.0,
+          "wrong_direction_rate": 0.0
+        },
+        "learning_curve": [
+          {
+            "epoch": 1,
+            "training_replay_accuracy": 0.205
+          },
+          {
+            "epoch": 2,
+            "training_replay_accuracy": 0.205
+          }
+        ],
+        "training_seconds": 14.218128099979367,
+        "mean_inference_ms": 4.97437677747156,
+        "p95_inference_ms": 16.141119995154437
+      },
+      "p3": {
+        "metrics": {
+          "trials": 900,
+          "balanced_accuracy": 0.1991452540804012,
+          "accuracy": 0.28,
+          "decided_accuracy": 0.4818355640535373,
+          "coverage": 0.5811111111111111,
+          "false_positive_motion_rate": 0.042222222222222223,
+          "false_negative_motion_rate": 0.9355555555555556,
+          "wrong_direction_rate": 0.02666666666666667
+        },
+        "learning_curve": [
+          {
+            "epoch": 1,
+            "training_replay_accuracy": 0.3
+          },
+          {
+            "epoch": 2,
+            "training_replay_accuracy": 0.32
+          }
+        ],
+        "training_seconds": 166.5271183999721,
+        "mean_inference_ms": 13.864685889501642,
+        "p95_inference_ms": 28.138635007780973
+      }
+    }
+  ],
+  "checkpoint_100_trial_behavior_exact": true,
+  "mechanisms": {
+    "p2": "window-averaged input, immediate pair-STDP, teacher forcing",
+    "p3": "ordered windows, centered signed evidence, EMA/deltas, recurrent competition, error-gated reward-STDP"
+  },
+  "limitations": "Seeds shuffle training order; NumPy network initialization is deterministic. Recorded decoder probabilities are reused, so this is not independent raw-EEG validation. No SafetyGate threshold or application decision threshold was changed."
+}

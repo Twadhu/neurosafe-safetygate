@@ -12,7 +12,7 @@ authors = [{name = "Abdullah Faisal Abdo Othman Abbas"}]
 dependencies = [
   "numpy>=1.26",
   "pandas>=2.0",
-  "neurocore @ git+https://github.com/Twadhu/NeuroCore.git@a0887c84cc9568cf0f51976a5b0bdde37ec5dcec",
+  "neurocore @ git+https://github.com/Twadhu/NeuroCore.git@bda78f7ccec928082ff6ec3738c4fbbad62d7366",
 ]
 
 [project.optional-dependencies]
