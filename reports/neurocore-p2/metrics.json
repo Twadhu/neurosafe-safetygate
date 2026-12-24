@@ -1,0 +1,65 @@
+{
+  "dataset": "Recorded PhysioNet EEG steering probability arrays",
+  "input": "reports/fusion_study/eeg_steering_window_probs.npz",
+  "train_trials": 900,
+  "test_trials": 900,
+  "train_participants": [
+    4,
+    7,
+    34,
+    35,
+    50,
+    55,
+    75,
+    80,
+    87,
+    107
+  ],
+  "test_participants": [
+    1,
+    6,
+    11,
+    16,
+    21,
+    26,
+    31,
+    36,
+    41,
+    46
+  ],
+  "epochs": 3,
+  "learning_curve": [
+    {
+      "epoch": 1,
+      "training_replay_accuracy": 0.205
+    },
+    {
+      "epoch": 2,
+      "training_replay_accuracy": 0.205
+    },
+    {
+      "epoch": 3,
+      "training_replay_accuracy": 0.205
+    }
+  ],
+  "training_seconds": 70.71571010001935,
+  "baseline": {
+    "trials": 900,
+    "accuracy": 0.47333333333333333,
+    "coverage": 1.0,
+    "false_positive_motion_rate": 0.5111111111111111,
+    "false_negative_motion_rate": 0.28444444444444444,
+    "wrong_direction_rate": 0.2577777777777778
+  },
+  "neurocore": {
+    "trials": 900,
+    "accuracy": 0.4732620320855615,
+    "coverage": 0.41555555555555557,
+    "false_positive_motion_rate": 0.6066666666666667,
+    "false_negative_motion_rate": 0.43777777777777777,
+    "wrong_direction_rate": 0.0
+  },
+  "mean_neural_inference_ms": 15.237542554710267,
+  "p95_neural_inference_ms": 30.159829987678673,
+  "limitations": "Offline recorded probabilities, not raw EDF retraining or live EEG. No superiority claim from this single fixed split."
+}
